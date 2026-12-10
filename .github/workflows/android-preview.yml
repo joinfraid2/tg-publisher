@@ -28,8 +28,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Install Android SDK components
-        run: sdkmanager "platforms;android-35" "build-tools;34.0.0"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;34.0.0'
       - name: Build the debug APK
         working-directory: AndroidPublisher
         run: gradle :app:assembleDebug --no-daemon --stacktrace
