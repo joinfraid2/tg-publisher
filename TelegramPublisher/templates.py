@@ -57,6 +57,14 @@ def save_template(name, body, photos, labels):
     save_json(target, {"version": 1, "name": name, "body": body, "photos": images})
 
 
+def delete_template(path):
+    path = Path(path)
+    if path.name != "template.json" or path.resolve().parent.parent != ROOT.resolve():
+        raise ValueError("Файл шаблона находится вне папки шаблонов.")
+    # Drafts can still point at the template's photo copies.
+    path.unlink()
+
+
 def load_template(path):
     info = read_json(path, {})
     if info.get("version") != 1 or not isinstance(info.get("body"), str):

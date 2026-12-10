@@ -9,11 +9,12 @@ from pathlib import Path
 from tkinter import Menu, filedialog, messagebox
 
 import customtkinter as ctk
+from PIL import Image, ImageOps
 from telethon import errors
 
 from publisher import DATA, Publisher, acquire_lock, describe, read_json, save_json, valid_credentials
 from scheduler import Scheduler, START_WINDOW, STATUS, TIME_FORMAT
-from templates import ROOT, list_templates, load_template, save_template, template_key
+from templates import ROOT, delete_template, list_templates, load_template, save_template, template_key
 
 
 SETTINGS = DATA / "settings.json"
@@ -226,11 +227,13 @@ class App(ctk.CTk):
         self.editor_menu_button = self.button(frame, 0, 1, "Ещё ▾", self.toggle_editor_actions, width=70)
         self.editor_actions = ctk.CTkFrame(frame, fg_color=FIELD_BG, corner_radius=6)
         self.editor_actions.grid(row=1, column=0, columnspan=2, padx=12, pady=(0, 5), sticky="ew")
-        self.editor_actions.grid_columnconfigure((0, 1, 2), weight=1)
+        self.editor_actions.grid_columnconfigure((0, 1), weight=1)
         self.button(self.editor_actions, 0, 0, "Папка шаблонов", self.open_templates_folder, width=112)
         self.save_button = self.button(self.editor_actions, 0, 1, "Сохранить черновик", self.save_clicked,
                                        width=145)
-        self.button(self.editor_actions, 0, 2, "Убрать фото", self.clear_photos, width=80)
+        self.button(self.editor_actions, 1, 0, "Убрать фото", self.clear_photos, width=80)
+        self.delete_template_button = self.button(
+            self.editor_actions, 1, 1, "Удалить шаблон", self.remove_template, width=105)
         for button in self.editor_actions.grid_slaves():
             button.configure(height=28)
             button.grid_configure(pady=3)
@@ -239,10 +242,12 @@ class App(ctk.CTk):
         tools = ctk.CTkFrame(frame, fg_color="transparent")
         tools.grid(row=2, column=0, columnspan=2, padx=6, sticky="ew")
         tools.grid_columnconfigure(0, weight=1)
-        self.template_choice = self.dropdown(tools, ["Выбери шаблон"])
+        self.template_choice = self.dropdown(tools, ["Выбери шаблон"], self.update_template_controls)
+        self.template_choice.configure(width=120, dynamic_resizing=False)
         self.template_choice.grid(row=0, column=0, padx=6, sticky="ew")
-        self.button(tools, 0, 1, "Загрузить", self.open_template, width=78)
-        self.button(tools, 0, 2, "Новый шаблон", self.store_template, width=116)
+        self.load_template_button = self.button(tools, 0, 1, "Загрузить", self.open_template, width=73)
+        self.button(tools, 0, 2, "Новый", self.new_template, width=58)
+        self.button(tools, 0, 3, "Сохранить", self.store_template, width=76)
 
         description = ctk.CTkLabel(frame, text="Описание объявления", anchor="w", font=self.ui_font)
         description.grid(row=3, column=0, columnspan=2, padx=12, pady=(3, 0), sticky="ew")
@@ -256,9 +261,7 @@ class App(ctk.CTk):
         media.grid_columnconfigure(2, weight=1)
         self.button(media, 0, 0, "Добавить фото", self.choose_photos, width=100)
         self.button(media, 0, 1, "Недавние папки", self.choose_recent_folder, width=113)
-        self.photo_label = ctk.CTkLabel(media, text="", text_color=MUTED_TEXT, wraplength=185,
-                                       justify="left", font=self.ui_font)
-        self.photo_label.grid(row=0, column=2, padx=6, sticky="w")
+        self.photo_preview = self.button(media, 0, 2, "", self.preview_photos, width=140)
 
     def toggle_editor_actions(self):
         if self.editor_actions.winfo_manager():
@@ -664,10 +667,41 @@ class App(ctk.CTk):
         options = list(self.template_files)
         self.template_choice.configure(values=options or ["Выбери шаблон"])
         self.template_choice.set(selected if selected in self.template_files else "Выбери шаблон")
+        self.update_template_controls()
+
+    def update_template_controls(self, selected=None):
+        state = "normal" if self.template_choice.get() in self.template_files else "disabled"
+        self.load_template_button.configure(state=state)
+        self.delete_template_button.configure(state=state)
+
+    def new_template(self):
+        if (self.body.get("1.0", "end-1c").strip() or self.photos) and not messagebox.askyesno(
+                "Новый шаблон", "Очистить текст и фото в редакторе для нового шаблона?", parent=self):
+            return
+        self.template_choice.set("Выбери шаблон")
+        self.update_template_controls()
+        self.body.delete("1.0", "end")
+        self.clear_photos()
+        self.body.focus_set()
+
+    def remove_template(self):
+        name = self.template_choice.get()
+        self.refresh_templates()
+        path = self.template_files.get(name)
+        if path is None or not messagebox.askyesno(
+                "Удаление шаблона", f"Удалить шаблон «{name}» из списка?", parent=self):
+            return
+        try:
+            delete_template(path)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Удаление шаблона", str(error), parent=self)
+            return
+        self.refresh_templates()
+        self.record(f"Удалён шаблон «{name}».")
 
     def store_template(self):
         dialog = ctk.CTkToplevel(self, fg_color=PANEL_BG)
-        dialog.title("Новый шаблон")
+        dialog.title("Сохранение шаблона")
         dialog.resizable(False, False)
         dialog.transient(self)
         self.update_idletasks()
@@ -676,7 +710,7 @@ class App(ctk.CTk):
         y = max(0, self.winfo_rooty() + (self.winfo_height() - height) // 2)
         dialog.geometry(f"{width}x{height}+{x}+{y}")
         dialog.grid_columnconfigure((0, 1), weight=1, uniform="template")
-        self.heading(dialog, "Новый шаблон", 2)
+        self.heading(dialog, "Сохранить шаблон", 2)
         ctk.CTkLabel(dialog, text="Сохраним описание и фото из редактора.", font=self.ui_font,
                      text_color=MUTED_TEXT).grid(row=1, column=0, columnspan=2, padx=12, sticky="w")
         ctk.CTkLabel(dialog, text="Название шаблона", font=self.ui_font).grid(
@@ -708,6 +742,7 @@ class App(ctk.CTk):
                 return
             self.refresh_templates()
             self.template_choice.set(name)
+            self.update_template_controls()
             self.record("Сохранён шаблон «{}».".format(name))
             dialog.destroy()
 
@@ -817,12 +852,60 @@ class App(ctk.CTk):
         self.show_photos()
 
     def show_photos(self):
-        names = self.photo_names or [Path(path).name for path in self.photos]
-        preview = ", ".join(names)
-        if len(preview) > 48:
-            preview = preview[:45] + "…"
-        self.photo_label.configure(text="Фото ({}/10){}".format(
-            len(self.photos), " · " + preview if preview else ""))
+        count = len(self.photos)
+        self.photo_preview.configure(text=f"Фото ({count}/10)" + (" · просмотр" if count else ""),
+                                     state="normal" if count else "disabled")
+
+    def preview_photos(self):
+        photos = tuple(self.photos)
+        if not photos:
+            return
+        names = tuple(self.photo_names)
+        dialog = ctk.CTkToplevel(self, fg_color=PANEL_BG)
+        dialog.title("Предпросмотр фотографий")
+        dialog.geometry("620x460")
+        dialog.minsize(620, 460)
+        dialog.transient(self)
+        dialog.grid_columnconfigure(0, weight=1)
+        dialog.grid_rowconfigure(1, weight=1)
+        caption = ctk.CTkLabel(dialog, text="", font=self.ui_font, wraplength=560)
+        caption.grid(row=0, column=0, padx=10, pady=(8, 2))
+        photo = ctk.CTkLabel(dialog, text="", fg_color=FIELD_BG, corner_radius=8, font=self.ui_font)
+        photo.grid(row=1, column=0, padx=10, pady=4, sticky="nsew")
+        controls = ctk.CTkFrame(dialog, fg_color="transparent")
+        controls.grid(row=2, column=0, padx=10, pady=4, sticky="ew")
+        controls.grid_columnconfigure((0, 1, 2), weight=1)
+        index = 0
+
+        def display(step=0):
+            nonlocal index
+            index = min(max(0, index + step), len(photos) - 1)
+            path = Path(photos[index])
+            name = names[index] if index < len(names) else path.name
+            caption.configure(text=f"{index + 1} из {len(photos)} · {name}")
+            previous.configure(state="normal" if index else "disabled")
+            following.configure(state="normal" if index + 1 < len(photos) else "disabled")
+            try:
+                with Image.open(path) as original:
+                    original.draft("RGB", (560, 340))
+                    picture = ImageOps.exif_transpose(original)
+                    picture.thumbnail((560, 340), Image.Resampling.LANCZOS)
+                    preview = ctk.CTkImage(light_image=picture.convert("RGBA"), size=picture.size)
+            except (OSError, ValueError, Image.DecompressionBombError):
+                photo.configure(image=None, text="Не удалось открыть фотографию.")
+            else:
+                photo.configure(image=preview, text="")
+
+        previous = self.button(controls, 0, 0, "← Назад", lambda: display(-1))
+        self.button(controls, 0, 1, "Закрыть", dialog.destroy)
+        following = self.button(controls, 0, 2, "Вперёд →", lambda: display(1))
+        dialog.bind("<Left>", lambda _: display(-1))
+        dialog.bind("<Right>", lambda _: display(1))
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        display()
+        dialog.focus_set()
+        dialog.wait_visibility()
+        dialog.grab_set()
 
     def show_help(self):
         dialog = ctk.CTkToplevel(self)
