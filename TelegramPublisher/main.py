@@ -106,6 +106,7 @@ class DateTimePicker(ctk.CTkFrame):
         self.submit_button = None
         self.enabled = True
         self.time_menu_key = None
+        self.calendar_window = None
         self.timer = None
         self.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(self, text="Дата", font=font, anchor="w").grid(
@@ -255,8 +256,12 @@ class DateTimePicker(ctk.CTkFrame):
         popup.geometry(f"+{x}+{below if below + height <= bottom else max(0, y - height - 2)}")
         popup.bind("<Escape>", lambda _: popup.destroy())
         popup.bind("<Button-1>", outside, add="+")
-        popup.deiconify()
-        self.modal(popup)
+        self.calendar_window = popup
+        try:
+            popup.deiconify()
+            self.modal(popup)
+        finally:
+            self.calendar_window = None
 
 class App(ctk.CTk):
     def __init__(self):
@@ -1540,8 +1545,11 @@ class App(ctk.CTk):
         return updated
 
     def check_schedule(self):
-        if self.tk.call("grab", "current", self._w):
-            return
+        grabbed = self.tk.call("grab", "current", self._w)
+        if grabbed:
+            calendar_window = self.schedule_when.calendar_window if self.schedule_window is not None else None
+            if calendar_window is None or str(grabbed) != str(calendar_window):
+                return
         now = datetime.now()
         for job in self.schedule.ordered():
             due = datetime.fromisoformat(job["due"])
