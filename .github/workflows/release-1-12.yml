@@ -1,0 +1,41 @@
+name: Publish TG Publisher 1.12
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/release-1-12.yml
+permissions:
+  contents: write
+concurrency: tg-publisher-release-1-12
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Build the Windows application
+        run: python windows-build/build.py --output TG_Publisher_1_12.exe
+      - name: Verify and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file TG_Publisher_1_12.exe | grep -F 'x86-64'
+          sha256sum TG_Publisher_1_12.exe > TG_Publisher_1_12.sha256
+          if gh release view v1.12.0 >/dev/null 2>&1; then
+            exit 0
+          fi
+          cat > release-notes.md <<'NOTES'
+          Первая публикация TG Publisher на GitHub. Скачайте `TG_Publisher_1_12.exe` для Windows x64.
+          Версия включает исправление ввода облачного пароля Telegram, папки, шаблоны и журнал публикаций.
+          NOTES
+          gh release create v1.12.0 TG_Publisher_1_12.exe TG_Publisher_1_12.sha256 \
+            --target "$GITHUB_SHA" --title "TG Publisher 1.12" --notes-file release-notes.md
