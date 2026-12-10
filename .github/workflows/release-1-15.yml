@@ -1,0 +1,49 @@
+name: Publish TG Publisher 1.15
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release-1-15.yml]
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency: tg-publisher-release-1-15
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: '48583114321'
+          name: TG-Publisher-Windows-1.15
+      - name: Verify and publish the Windows EXE
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum -c TG_Publisher_1_15.sha256
+          printf '%s\n' '358ad775d7cb28e1af7bdf711d93a8d525f471a5ec7578aef50f621efb1af54c  TG_Publisher_1_15.exe' | sha256sum -c -
+          file TG_Publisher_1_15.exe | grep -F 'x86-64'
+          cat > release-notes.md <<'NOTES'
+          TG Publisher 1.15 для Windows x64. Скачайте `TG_Publisher_1_15.exe`. Python входит в сборку.
+
+          - Предпросмотр объявления, удаление и перестановка отдельных фото.
+          - Сохранённые наборы групп.
+          - Планировщик разовых публикаций с редактированием заданий.
+          - Повтор отправки в выбранные группы с ошибкой.
+          - Копирование и удаление шаблонов.
+          NOTES
+          tag=v1.15.0
+          if gh release view "$tag" --json isDraft --jq '.isDraft' > draft.txt 2>/dev/null; then
+            if grep -qx false draft.txt; then
+              exit 0
+            fi
+            gh release upload "$tag" TG_Publisher_1_15.exe TG_Publisher_1_15.sha256 --clobber
+          else
+            gh release create "$tag" TG_Publisher_1_15.exe TG_Publisher_1_15.sha256 --target "$GITHUB_SHA" --title "TG Publisher 1.15" --notes-file release-notes.md --draft
+          fi
+          gh release edit "$tag" --draft=false --latest
