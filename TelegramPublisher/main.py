@@ -1,10 +1,11 @@
 import asyncio
+import calendar
 import os
 import queue
 import re
 import threading
 import webbrowser
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from tkinter import Menu, filedialog, messagebox
 
@@ -63,6 +64,199 @@ def journal_tag(message):
         return "success"
     return "progress"
 
+
+WEEKDAYS = ("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье")
+WEEKDAYS_SHORT = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
+MONTHS = ("Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+          "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь")
+MONTHS_GENITIVE = ("января", "февраля", "марта", "апреля", "мая", "июня",
+                   "июля", "августа", "сентября", "октября", "ноября", "декабря")
+
+
+def scheduled_value(day, clock, now):
+    clock = clock.strip()
+    if not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", clock):
+        raise ValueError("Введи время в формате ЧЧ:ММ, например 09:10.")
+    due = datetime.combine(day, time.fromisoformat(clock))
+    if due <= now:
+        raise ValueError("Выбери время позже текущего.")
+    return due
+
+
+def time_options(day, now):
+    start = (now.replace(second=0, microsecond=0) + timedelta(minutes=1))
+    if day < start.date():
+        return []
+    minimum = start.hour * 60 + start.minute if day == start.date() else 0
+    return [f"{minute // 60:02d}:{minute % 60:02d}"
+            for minute in sorted({minimum, *range(0, 1440, 30)}) if minute >= minimum]
+
+
+def schedule_caption(due):
+    return (f"{WEEKDAYS[due.weekday()]}, {due.day} {MONTHS_GENITIVE[due.month - 1]} "
+            f"{due.year} в {due:%H:%M}")
+
+
+class DateTimePicker(ctk.CTkFrame):
+    def __init__(self, parent, initial, font, modal):
+        super().__init__(parent, fg_color="transparent")
+        self.day = initial.date()
+        self.font = font
+        self.modal = modal
+        self.submit_button = None
+        self.enabled = True
+        self.time_menu_key = None
+        self.timer = None
+        self.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(self, text="Дата", font=font, anchor="w").grid(
+            row=0, column=0, padx=(6, 3), sticky="ew")
+        ctk.CTkLabel(self, text="Время", font=font, anchor="w").grid(
+            row=0, column=1, padx=(3, 6), sticky="ew")
+        self.date_button = ctk.CTkButton(
+            self, height=33, width=200, font=font, anchor="w", fg_color=FIELD_BG,
+            hover_color=SECONDARY_HOVER, border_width=1, border_color=BORDER,
+            command=self.show_calendar)
+        self.date_button.grid(row=1, column=0, padx=(6, 3), sticky="ew")
+        self.clock = ctk.StringVar(master=self, value=initial.strftime("%H:%M"))
+        self.time_field = ctk.CTkComboBox(
+            self, variable=self.clock, values=[], width=105, height=33, font=font,
+            fg_color=FIELD_BG, border_width=1, border_color=BORDER, button_color=SECONDARY,
+            button_hover_color=SECONDARY_HOVER, dropdown_fg_color=PANEL_BG)
+        self.time_field.grid(row=1, column=1, padx=(3, 6), sticky="ew")
+        self.time_field.bind("<Return>", self.submit)
+        self.time_field.bind("<KP_Enter>", self.submit)
+        self.note = ctk.CTkLabel(self, text="", anchor="w", font=font, text_color=MUTED_TEXT)
+        self.note.grid(row=2, column=0, columnspan=2, padx=6, pady=(3, 0), sticky="ew")
+        self.clock_trace = self.clock.trace_add("write", self.refresh)
+        self.update_date_label()
+        self.tick()
+
+    def update_date_label(self):
+        day = self.day
+        self.date_button.configure(text=(
+            f"{WEEKDAYS_SHORT[day.weekday()]}, {day.day} {MONTHS_GENITIVE[day.month - 1]} {day.year}  ▾"))
+
+    def value(self):
+        return scheduled_value(self.day, self.clock.get(), datetime.now())
+
+    def submit(self, _event=None):
+        if self.submit_button is not None:
+            self.refresh()
+            self.submit_button.invoke()
+
+    def set_submit(self, button):
+        self.submit_button = button
+        self.refresh()
+
+    def set_enabled(self, enabled):
+        self.enabled = enabled
+        self.refresh()
+
+    def refresh(self, *_):
+        now = datetime.now()
+        key = self.day, now.replace(second=0, microsecond=0)
+        if key != self.time_menu_key:
+            self.time_menu_key = key
+            self.time_field.configure(values=time_options(self.day, now))
+        try:
+            due = scheduled_value(self.day, self.clock.get(), now)
+        except ValueError as error:
+            message, color, valid = str(error), JOURNAL_COLORS["error"], False
+        else:
+            message, color, valid = f"{schedule_caption(due)} · по времени ПК", MUTED_TEXT, True
+        self.note.configure(text=message, text_color=color)
+        if self.submit_button is not None:
+            self.submit_button.configure(state="normal" if self.enabled and valid else "disabled")
+
+    def tick(self):
+        self.refresh()
+        self.timer = self.after(1000, self.tick)
+
+    def destroy(self):
+        if self.timer is not None:
+            self.after_cancel(self.timer)
+        self.clock.trace_remove("write", self.clock_trace)
+        super().destroy()
+
+    def show_calendar(self):
+        owner = self.winfo_toplevel()
+        popup = ctk.CTkToplevel(owner, fg_color=PANEL_BG)
+        popup.withdraw()
+        popup.overrideredirect(True)
+        popup.transient(owner)
+        grid = ctk.CTkFrame(popup, fg_color=PANEL_BG, border_width=1, border_color=BORDER)
+        grid.pack(padx=1, pady=1)
+        first_day = (datetime.now().replace(second=0, microsecond=0) + timedelta(minutes=1)).date()
+        earliest_month = first_day.replace(day=1)
+        month = max(self.day.replace(day=1), earliest_month)
+
+        def choose(selected):
+            if not time_options(selected, datetime.now()):
+                render()
+                return
+            self.day = selected
+            self.update_date_label()
+            self.refresh()
+            popup.destroy()
+
+        def shift(step):
+            nonlocal month
+            neighbor = month.month + step - 1
+            month = month.replace(year=month.year + neighbor // 12, month=neighbor % 12 + 1)
+            render()
+
+        def render():
+            for widget in grid.winfo_children():
+                widget.destroy()
+            for column, step, label, enabled in (
+                (0, -1, "‹", month > earliest_month),
+                (6, 1, "›", (month.year, month.month) < (9999, 12)),
+            ):
+                ctk.CTkButton(grid, text=label, width=35, height=30, font=self.font,
+                              fg_color=SECONDARY, hover_color=SECONDARY_HOVER,
+                              state="normal" if enabled else "disabled",
+                              command=lambda offset=step: shift(offset)).grid(
+                    row=0, column=column, padx=3, pady=(6, 2))
+            ctk.CTkLabel(grid, text=f"{MONTHS[month.month - 1]} {month.year}",
+                         font=self.font).grid(row=0, column=1, columnspan=5)
+            for column, label in enumerate(WEEKDAYS_SHORT):
+                ctk.CTkLabel(grid, text=label, font=self.font, text_color=MUTED_TEXT,
+                             width=35, height=25).grid(row=1, column=column)
+            offset, days = calendar.monthrange(month.year, month.month)
+            for index in range(42):
+                number = index - offset + 1
+                row, column = divmod(index, 7)
+                if 1 <= number <= days:
+                    selected = month.replace(day=number)
+                    active = selected == self.day
+                    ctk.CTkButton(
+                        grid, text=str(number), width=35, height=30, font=self.font,
+                        fg_color=PUBLISH_GREEN if active else "transparent",
+                        hover_color=PUBLISH_HOVER if active else SECONDARY_HOVER,
+                        state="disabled" if selected < first_day else "normal",
+                        text_color_disabled="#777B80", command=lambda day=selected: choose(day),
+                    ).grid(row=row + 2, column=column, padx=3, pady=1)
+                else:
+                    ctk.CTkLabel(grid, text="", width=35, height=30).grid(
+                        row=row + 2, column=column, padx=3, pady=1)
+
+        def outside(event):
+            x, y = popup.winfo_rootx(), popup.winfo_rooty()
+            if not (x <= event.x_root < x + popup.winfo_width()
+                    and y <= event.y_root < y + popup.winfo_height()):
+                popup.destroy()
+
+        render()
+        popup.update_idletasks()
+        x, y = self.date_button.winfo_rootx(), self.date_button.winfo_rooty()
+        height = popup.winfo_reqheight()
+        bottom = owner.winfo_vrooty() + owner.winfo_vrootheight()
+        below = y + self.date_button.winfo_height() + 2
+        popup.geometry(f"+{x}+{below if below + height <= bottom else max(0, y - height - 2)}")
+        popup.bind("<Escape>", lambda _: popup.destroy())
+        popup.bind("<Button-1>", outside, add="+")
+        popup.deiconify()
+        self.modal(popup)
 
 class App(ctk.CTk):
     def __init__(self):
@@ -1117,12 +1311,12 @@ class App(ctk.CTk):
         ).grid(row=1, column=0, padx=12, pady=(3, 7), sticky="ew")
         form = ctk.CTkFrame(dialog, fg_color=PANEL_BG)
         form.grid(row=2, column=0, padx=12, pady=(0, 8), sticky="ew")
-        form.grid_columnconfigure(1, weight=1)
+        form.grid_columnconfigure(0, weight=1)
         now = datetime.now() + timedelta(minutes=5)
-        ctk.CTkLabel(form, text="Местное время ПК", font=self.ui_font).grid(row=0, column=0, padx=8)
-        self.schedule_due = self.entry(form, 0, 1, "ДД.ММ.ГГГГ ЧЧ:ММ", now.strftime(TIME_FORMAT))
-        self.schedule_due.bind("<Return>", lambda _: self.add_schedule())
-        self.schedule_add = self.button(form, 0, 2, "Запланировать", self.add_schedule, width=125, primary=True)
+        self.schedule_when = DateTimePicker(form, now, self.ui_font, self.finish_modal)
+        self.schedule_when.grid(row=0, column=0, padx=3, pady=5, sticky="ew")
+        self.schedule_add = self.button(form, 0, 1, "Запланировать", self.add_schedule, width=125, primary=True)
+        self.schedule_when.set_submit(self.schedule_add)
 
         self.schedule_list = ctk.CTkScrollableFrame(dialog, fg_color=PANEL_BG, label_text="Задания")
         self.schedule_list.grid(row=3, column=0, padx=12, pady=4, sticky="nsew")
@@ -1171,7 +1365,7 @@ class App(ctk.CTk):
 
     def update_schedule_controls(self):
         ready = self.pending is None and self.account_id is not None and self.group_status is None
-        self.schedule_add.configure(state="normal" if ready and self.groups else "disabled")
+        self.schedule_when.set_enabled(ready and bool(self.groups))
         for button, account in self.schedule_run_buttons:
             button.configure(state="normal" if ready and account == self.account_id else "disabled")
 
@@ -1180,17 +1374,16 @@ class App(ctk.CTk):
             return
         dialog = self.schedule_window
         try:
-            due = self.parse_due(self.schedule_due.get())
-        except ValueError:
-            messagebox.showerror("Время публикации", "Введи будущие дату и время в формате ДД.ММ.ГГГГ ЧЧ:ММ.",
-                                 parent=dialog)
+            due = self.schedule_when.value()
+        except ValueError as error:
+            messagebox.showerror("Время публикации", str(error), parent=dialog)
             return
         details = self.publication_details()
         if details is None:
             return
         groups, body, files, interval = details
         timestamp = due.strftime(TIME_FORMAT)
-        repeat = self.confirm(groups, body, files, interval, timestamp=timestamp, parent=dialog,
+        repeat = self.confirm(groups, body, files, interval, timestamp=schedule_caption(due), parent=dialog,
                               names=self.photo_names)
         if repeat is None:
             return
@@ -1220,13 +1413,15 @@ class App(ctk.CTk):
         dialog.grid_rowconfigure(1, weight=1)
         form = ctk.CTkFrame(dialog, fg_color="transparent")
         form.grid(row=0, column=0, padx=10, pady=5, sticky="ew")
-        form.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(form, text="Дата и время ПК", font=self.ui_font).grid(row=0, column=0, padx=6)
-        due_field = self.entry(form, 0, 1, "ДД.ММ.ГГГГ ЧЧ:ММ",
-                               datetime.fromisoformat(job["due"]).strftime(TIME_FORMAT))
-        ctk.CTkLabel(form, text="Пауза, сек.", font=self.ui_font).grid(row=0, column=2, padx=6)
-        interval = self.entry(form, 0, 3, "60", str(job["interval"]))
-        interval.configure(width=80)
+        form.grid_columnconfigure(0, weight=1)
+        when = DateTimePicker(form, datetime.fromisoformat(job["due"]), self.ui_font, self.finish_modal)
+        when.grid(row=0, column=0, padx=3, pady=2, sticky="ew")
+        pause_box = ctk.CTkFrame(form, fg_color="transparent")
+        pause_box.grid(row=0, column=1, pady=2, sticky="n")
+        ctk.CTkLabel(pause_box, text="Пауза, сек.", font=self.ui_font).grid(row=0, column=0)
+        interval = self.entry(pause_box, 1, 0, "60", str(job["interval"]))
+        interval.configure(width=80, height=33)
+        interval.grid_configure(pady=0)
         tabs = ctk.CTkTabview(dialog, fg_color=PANEL_BG)
         tabs.grid(row=1, column=0, padx=10, pady=3, sticky="nsew")
         editor = tabs.add("Объявление")
@@ -1277,10 +1472,9 @@ class App(ctk.CTk):
 
         def save():
             try:
-                due = self.parse_due(due_field.get())
-            except ValueError:
-                messagebox.showerror("Время публикации", "Введи будущие дату и время в формате ДД.ММ.ГГГГ ЧЧ:ММ.",
-                                     parent=dialog)
+                due = when.value()
+            except ValueError as error:
+                messagebox.showerror("Время публикации", str(error), parent=dialog)
                 return
             selection = [(key, available[key] if key in available else chosen[key])
                          for key, _, option in choices if option.get()]
@@ -1290,7 +1484,7 @@ class App(ctk.CTk):
             if pause is None:
                 return
             names = [name for _, name in photos]
-            repeat = self.confirm(selection, text, paths, pause, timestamp=due.strftime(TIME_FORMAT),
+            repeat = self.confirm(selection, text, paths, pause, timestamp=schedule_caption(due),
                                   initial_repeat=job["repeat"], parent=dialog, names=names)
             if repeat is None:
                 return
@@ -1304,16 +1498,10 @@ class App(ctk.CTk):
             dialog.destroy()
             self.render_schedule()
 
-        self.button(dialog, 2, 0, "Проверить и сохранить", save, primary=True)
+        save_button = self.button(dialog, 2, 0, "Проверить и сохранить", save, primary=True)
+        when.set_submit(save_button)
         self.button(dialog, 3, 0, "Отмена", dialog.destroy)
         self.finish_modal(dialog)
-
-    @staticmethod
-    def parse_due(value):
-        due = datetime.strptime(value.strip(), TIME_FORMAT)
-        if due <= datetime.now():
-            raise ValueError
-        return due
 
     @staticmethod
     def publication_label(body):
@@ -1550,7 +1738,7 @@ class App(ctk.CTk):
         dialog.grid_rowconfigure(1, weight=1)
         note = f"От имени {self.account_name} · Групп: {len(groups)} · Пауза: {interval} сек."
         if timestamp:
-            note += f"\n{timestamp} по времени ПК"
+            note += f"\n{timestamp} · по времени ПК"
         ctk.CTkLabel(dialog, text=note, wraplength=575, font=self.ui_font).grid(row=0, column=0, padx=10, pady=8)
         tabs = ctk.CTkTabview(dialog, fg_color=PANEL_BG)
         tabs.grid(row=1, column=0, padx=10, pady=4, sticky="nsew")
