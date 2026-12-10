@@ -1,0 +1,47 @@
+name: Build Android preview
+on:
+  push:
+    branches: [android-preview]
+    paths:
+      - 'AndroidPublisher/**'
+      - '.github/workflows/android-preview.yml'
+permissions:
+  contents: read
+concurrency:
+  group: tg-publisher-android-preview
+  cancel-in-progress: true
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-35" "build-tools;34.0.0"
+      - name: Build the debug APK
+        working-directory: AndroidPublisher
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - name: Verify and package the APK
+        run: |
+          mkdir -p out
+          cp AndroidPublisher/app/build/outputs/apk/debug/app-debug.apk out/TG_Publisher_Android_0_1_debug.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose out/TG_Publisher_Android_0_1_debug.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging out/TG_Publisher_Android_0_1_debug.apk | sed -n '1,18p'
+          (cd out && sha256sum TG_Publisher_Android_0_1_debug.apk > TG_Publisher_Android_0_1_debug.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TG-Publisher-Android-0.1-debug
+          path: out/
+          if-no-files-found: error
