@@ -9,6 +9,7 @@
 Откройте эту папку как проект в Android Studio и выберите SDK. Можно собрать через терминал, указав SDK в Android Studio или через переменную `ANDROID_HOME`:
 
 ```sh
+python -m pip wheel --no-deps --wheel-dir wheels pyaes==1.6.1
 gradle :app:assembleDebug
 ```
 

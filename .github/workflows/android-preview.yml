@@ -32,6 +32,9 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-35 build-tools;34.0.0'
+      - name: Build the pure Python pyaes wheel
+        working-directory: AndroidPublisher
+        run: python -m pip wheel --no-deps --wheel-dir wheels pyaes==1.6.1
       - name: Build the debug APK
         working-directory: AndroidPublisher
         run: gradle :app:assembleDebug --no-daemon --stacktrace

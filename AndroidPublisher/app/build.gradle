@@ -26,6 +26,7 @@ chaquopy {
     defaultConfig {
         version = '3.12'
         pip {
+            options('--find-links', rootProject.file('wheels').absolutePath)
             install 'Telethon==1.42.0'
             install 'Pillow==11.0.0'
         }
