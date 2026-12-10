@@ -1,0 +1,17 @@
+data/
+.env
+.env.*
+*.session
+*.session-journal
+*.session-shm
+*.session-wal
+settings.json
+publication.log
+startup-error.txt
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+dist/
+*.exe
+*.zip
