@@ -6,6 +6,7 @@ from pathlib import Path
 from threading import Thread
 
 import publisher
+import templates
 
 
 class StopFlag:
@@ -20,6 +21,7 @@ class Mobile:
     def __init__(self, data_dir, sink, stop):
         publisher.DATA = Path(data_dir)
         publisher.DATA.mkdir(parents=True, exist_ok=True)
+        templates.ROOT = publisher.DATA / "templates"
         self.publisher = publisher.Publisher(sink.onMessage)
         self.stop = StopFlag(stop)
         self.loop = asyncio.new_event_loop()
@@ -77,6 +79,31 @@ class Mobile:
             self._run(self.publisher.publish(ids, body, json.loads(photos), interval, self.stop, False))
             return "{}"
         except Exception as error:
+            return self._error(error)
+
+    def list_templates(self):
+        return json.dumps({"templates": list(templates.list_templates())}, ensure_ascii=False)
+
+    def save_template(self, name, body, paths, overwrite):
+        name = name.strip()
+        try:
+            key = templates.template_key(name)
+            if not overwrite and any(templates.template_key(item) == key for item in templates.list_templates()):
+                return json.dumps({"overwrite": True})
+            files = json.loads(paths)
+            templates.save_template(name, body, files, [Path(file).name for file in files])
+            return json.dumps({"name": name}, ensure_ascii=False)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            return self._error(error)
+
+    def load_template(self, name):
+        try:
+            path = templates.list_templates().get(name)
+            if path is None:
+                raise ValueError("Шаблон не найден.")
+            body, files, _ = templates.load_template(path)
+            return json.dumps({"body": body, "photos": files}, ensure_ascii=False)
+        except (OSError, ValueError, KeyError, TypeError) as error:
             return self._error(error)
 
     def log_out(self):
