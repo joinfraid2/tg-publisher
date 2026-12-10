@@ -1,0 +1,48 @@
+name: Publish TG Publisher 1.16
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release-1-16.yml]
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency: tg-publisher-release-1-16
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: '48602747544'
+          name: TG-Publisher-Windows-1.16
+      - name: Verify and publish the Windows EXE
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum -c TG_Publisher_1_16.sha256
+          printf '%s\n' '9688b416c377f5a0ba9622bacd6e7526137ea1a9c3d9abdb4ab09498a406fab1  TG_Publisher_1_16.exe' | sha256sum -c -
+          file TG_Publisher_1_16.exe | grep -F 'x86-64'
+          cat > release-notes.md <<'NOTES'
+          TG Publisher 1.16 для Windows x64. Скачайте `TG_Publisher_1_16.exe`. Python входит в сборку.
+
+          - В планировщике теперь отдельные поля даты и времени.
+          - Дата выбирается в календаре, а время можно выбрать из списка или ввести в формате ЧЧ:ММ.
+          - Перед подтверждением видны день недели, дата и время по часам ПК. Прошедшие даты и время недоступны.
+          - Новый выбор даты и времени работает при создании и редактировании задания.
+          NOTES
+          tag=v1.16.0
+          if gh release view "$tag" --json isDraft --jq '.isDraft' > draft.txt 2>/dev/null; then
+            if grep -qx false draft.txt; then
+              exit 0
+            fi
+            gh release upload "$tag" TG_Publisher_1_16.exe TG_Publisher_1_16.sha256 --clobber
+          else
+            gh release create "$tag" TG_Publisher_1_16.exe TG_Publisher_1_16.sha256 --target "$GITHUB_SHA" --title "TG Publisher 1.16" --notes-file release-notes.md --draft
+          fi
+          gh release edit "$tag" --draft=false --latest
