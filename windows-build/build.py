@@ -17,7 +17,7 @@ RUNTIME_URL = (
     + RUNTIME_NAME.replace("+", "%2B")
 )
 RUNTIME_SHA = "82436afd216d3c0b6475bca0a89303805e1f06078403daee00704f702759c7d8"
-APP_FILES = ("main.py", "publisher.py", "templates.py", "scheduler.py", "README.txt", "app.ico")
+APP_FILES = ("main.py", "publisher.py", "templates.py", "scheduler.py", "retries.py", "README.txt", "app.ico")
 ROOT = Path(__file__).resolve().parent.parent
 DEPENDENCIES = (
     "Telethon==1.42.0", "customtkinter==5.2.2", "darkdetect==0.8.0",

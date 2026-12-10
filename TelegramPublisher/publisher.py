@@ -293,7 +293,9 @@ class Publisher:
         rights = (getattr(chat, "banned_rights", None), chat.default_banned_rights)
         return not any(getattr(rule, flag, False) for rule in rights for flag in flags)
 
-    async def publish(self, targets, body, files, interval, stop, repeat):
+    async def publish(self, targets, body, files, interval, stop, repeat, outcomes=None, verified=()):
+        if outcomes is None:
+            outcomes = {}
         fingerprint, photos = prepare_post(body, files, self.log)
         history_path = DATA / ("history-{}.json".format(self.account_id))
         history = read_json(history_path, {})
@@ -307,7 +309,10 @@ class Publisher:
             name, entity = self.groups[group_id]
             key = "{}:{}".format(group_id, fingerprint)
             previous = history.get(key)
-            if previous and not repeat:
+            can_retry = group_id in verified and previous and previous["status"] == "доставка не подтверждена"
+            if previous and not repeat and not can_retry:
+                outcomes[group_id] = ("uncertain" if previous["status"] == "доставка не подтверждена"
+                                      else "sent")
                 skipped += 1
                 self.log("{}/{} · {} · пропуск: {}".format(
                     index, len(targets), name, previous["status"]))
@@ -317,14 +322,18 @@ class Publisher:
             try:
                 allowed = await self.check_permissions(entity, photos)
             except GROUP_ERRORS as error:
+                outcomes[group_id] = "failed"
                 skipped += 1
                 self.log("{} · пропуск: {}".format(name, describe(error)))
                 continue
             except (errors.RPCError, OSError, asyncio.TimeoutError) as error:
+                if not isinstance(error, RATE_ERRORS):
+                    outcomes[group_id] = "failed"
                 failed += 1
                 self.log("{} · очередь остановлена. {}".format(name, describe(error)))
                 break
             if not allowed:
+                outcomes[group_id] = "failed"
                 skipped += 1
                 self.log("{} · пропуск: ограничены права отправки".format(name))
                 continue
@@ -349,14 +358,17 @@ class Publisher:
                     failed += 1
                     self.log("{} · очередь остановлена. {}".format(name, describe(error)))
                     break
+                outcomes[group_id] = "failed"
                 skipped += 1
                 self.log("{} · пропуск: {}".format(name, describe(error)))
             except Exception as error:
+                outcomes[group_id] = "uncertain"
                 failed += 1
                 self.log("{} · доставка не подтверждена. {} Проверь группу в Telegram.".format(
                     name, describe(error)))
                 break
             else:
+                outcomes[group_id] = "sent"
                 sent += 1
                 history[key]["status"] = "уже опубликовано"
                 save_json(history_path, history)

@@ -31,36 +31,55 @@ class Scheduler:
         save_json(self.path, jobs)
         self.jobs = jobs
 
-    def add(self, due, account, label, groups, body, photos, interval, repeat):
+    def add(self, due, account, label, groups, body, photos, interval, repeat, names=()):
         job_id = uuid4().hex
-        folder = self.root / job_id
-        filenames = []
+        job = dict(id=job_id, account=account, status="waiting", detail="", photos=[])
+        return self.write_job(job, due, label, groups, body, photos, interval, repeat, names)
+
+    def edit(self, job_id, due, label, groups, body, photos, interval, repeat, names=()):
+        job = self.jobs[job_id]
+        if job["status"] != "waiting" or due <= datetime.now():
+            raise ValueError("Можно изменить только ожидающее задание с будущим временем.")
+        return self.write_job(job, due, label, groups, body, photos, interval, repeat, names)
+
+    def write_job(self, job, due, label, groups, body, photos, interval, repeat, names=()):
+        old_folder = self.media_folder(job)
+        old_files = self.files(job)
+        photos = tuple(photos)
+        updated = dict(
+            job, due=due.isoformat(timespec="minutes"), label=label,
+            groups=[list(group) for group in groups], body=body, interval=interval, repeat=repeat,
+            photo_names=list(names),
+        )
+        folder = None
         try:
-            if photos:
-                folder.mkdir(parents=True)
-            for index, source in enumerate(photos, 1):
-                filename = "{}-{}".format(index, source.name)
-                shutil.copyfile(source, folder / filename)
-                filenames.append(filename)
-            job = dict(
-                id=job_id, due=due.isoformat(timespec="minutes"), account=account, label=label,
-                groups=[list(group) for group in groups], body=body, photos=filenames,
-                interval=interval, repeat=repeat, status="waiting", detail="",
-            )
-            self.save(dict(self.jobs, **{job_id: job}))
+            if photos != old_files:
+                updated.update(media=uuid4().hex, photos=[])
+                folder = self.media_folder(updated)
+                if photos:
+                    folder.mkdir(parents=True)
+                for index, source in enumerate(photos, 1):
+                    filename = f"{index}{source.suffix.lower()}"
+                    shutil.copyfile(source, folder / filename)
+                    updated["photos"].append(filename)
+            self.save(dict(self.jobs, **{job["id"]: updated}))
         except OSError:
-            shutil.rmtree(folder, ignore_errors=True)
+            if folder is not None:
+                shutil.rmtree(folder, ignore_errors=True)
             raise
-        return job
+        if folder is not None:
+            shutil.rmtree(old_folder, ignore_errors=True)
+        return updated
 
     def finish(self, job, status, detail=""):
         updated = dict(job, status=status, detail=detail)
         if status == "cancelled":
             updated["photos"] = []
+            updated["photo_names"] = []
             updated["body"] = ""
         self.save(dict(self.jobs, **{job["id"]: updated}))
         if status == "cancelled":
-            shutil.rmtree(self.root / job["id"], ignore_errors=True)
+            shutil.rmtree(self.media_folder(job), ignore_errors=True)
         return updated
 
     def recover(self, now):
@@ -76,5 +95,8 @@ class Scheduler:
     def ordered(self):
         return sorted(self.jobs.values(), key=lambda job: job["due"])
 
+    def media_folder(self, job):
+        return self.root / job.get("media", job["id"])
+
     def files(self, job):
-        return tuple(self.root / job["id"] / name for name in job["photos"])
+        return tuple(self.media_folder(job) / name for name in job.get("photos", ()))

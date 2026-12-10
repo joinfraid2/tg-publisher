@@ -13,6 +13,7 @@ from PIL import Image, ImageOps
 from telethon import errors
 
 from publisher import DATA, Publisher, acquire_lock, describe, read_json, save_json, valid_credentials
+from retries import RetryStore, retry_groups
 from scheduler import Scheduler, START_WINDOW, STATUS, TIME_FORMAT
 from templates import ROOT, delete_template, list_templates, load_template, save_template, template_key
 
@@ -82,6 +83,7 @@ class App(ctk.CTk):
         self.grid_rowconfigure(1, weight=1)
         self.settings = read_json(SETTINGS, {})
         self.account_id = None
+        self.account_name = ""
         self.groups = []
         self.group_status = None
         self.folder_choices = {ALL_GROUPS: None}
@@ -234,6 +236,8 @@ class App(ctk.CTk):
         self.button(self.editor_actions, 1, 0, "Убрать фото", self.clear_photos, width=80)
         self.delete_template_button = self.button(
             self.editor_actions, 1, 1, "Удалить шаблон", self.remove_template, width=105)
+        self.copy_template_button = self.button(
+            self.editor_actions, 2, 1, "Сохранить копию…", self.copy_template, width=125)
         for button in self.editor_actions.grid_slaves():
             button.configure(height=28)
             button.grid_configure(pady=3)
@@ -275,7 +279,8 @@ class App(ctk.CTk):
         frame = self.panel(1, 1)
         frame.grid_columnconfigure(0, weight=1)
         frame.grid_rowconfigure(3, weight=1)
-        self.heading(frame, "Группы", 2)
+        self.heading(frame, "Группы")
+        self.group_sets_button = self.button(frame, 0, 1, "Наборы", self.show_group_sets, width=91)
         self.folder_choice = self.dropdown(frame, [ALL_GROUPS], command=lambda _: self.render_groups())
         self.folder_choice.grid(row=1, column=0, padx=(12, 6), sticky="ew")
         self.groups_button = self.button(frame, 1, 1, "Обновить", self.load_groups, width=91)
@@ -314,9 +319,10 @@ class App(ctk.CTk):
         frame = self.panel(3, 0, 2)
         frame.grid_columnconfigure(0, weight=1)
         self.heading(frame, "Журнал публикаций")
+        self.retry_button = self.button(frame, 0, 1, "Повторить ошибки…", self.show_retry, width=155)
         self.log = ctk.CTkTextbox(frame, height=100, fg_color=FIELD_BG, wrap="word",
                                   state="disabled", font=self.log_font)
-        self.log.grid(row=1, column=0, padx=9, pady=(3, 8), sticky="ew")
+        self.log.grid(row=1, column=0, columnspan=2, padx=9, pady=(3, 8), sticky="ew")
         self.log.tag_config("timestamp", foreground=MUTED_TEXT)
         for name, color in JOURNAL_COLORS.items():
             self.log.tag_config(name, foreground=color)
@@ -394,6 +400,8 @@ class App(ctk.CTk):
             (self.connect_button, not busy),
             (self.logout_button, connected and not busy),
             (self.groups_button, connected and not busy),
+            (self.group_sets_button, connected and bool(self.groups) and not busy),
+            (self.retry_button, connected and not busy and self.group_status is None),
             (self.folder_choice, connected and not busy and len(self.folder_choices) > 1),
             (self.publish_button, connected and bool(self.groups) and not busy),
             (self.schedule_button, self.schedule is not None),
@@ -514,9 +522,9 @@ class App(ctk.CTk):
         if step == "ready":
             self.connect_button.configure(text="Подключиться")
             self.code_button.configure(text="Войти")
-            self.account_id, account_name = info
+            self.account_id, self.account_name = info
             self.selected = set(self.settings.get("groups", {}).get(str(self.account_id), []))
-            self.account_label.configure(text="Подключён: {}".format(account_name))
+            self.account_label.configure(text="Подключён: {}".format(self.account_name))
             self.record("Вход в Telegram выполнен.")
             self.load_groups()
             return
@@ -661,6 +669,82 @@ class App(ctk.CTk):
         self.group_count.configure(text="Выбрано всего {} · показано {}".format(
             total_selected, self.shown_groups))
 
+    def show_group_sets(self):
+        if self.account_id is None or self.pending is not None:
+            return
+        account = str(self.account_id)
+        saved = self.settings.get("group_sets", {})
+        sets = dict(saved.get(account, {}))
+        available = {key for key, _ in self.groups}
+        dialog = self.popup("Наборы групп", "575x440")
+        dialog.grid_rowconfigure(2, weight=1)
+        selected_count = len(available & self.selected)
+        ctk.CTkLabel(dialog, text=f"В главном окне выбрано групп: {selected_count}",
+                     font=self.ui_font).grid(row=0, column=0, padx=10, pady=6)
+        form = ctk.CTkFrame(dialog, fg_color="transparent")
+        form.grid(row=1, column=0, padx=10, pady=2, sticky="ew")
+        form.grid_columnconfigure(0, weight=1)
+        name_field = self.entry(form, 0, 0, "Название набора")
+        rows = ctk.CTkScrollableFrame(dialog, fg_color=FIELD_BG, label_text="Сохранённые наборы")
+        rows.grid(row=2, column=0, padx=10, pady=6, sticky="nsew")
+        rows.grid_columnconfigure(0, weight=1)
+
+        def persist(updated):
+            self.settings["group_sets"] = dict(saved, **{account: updated})
+            if not self.write_settings():
+                self.settings["group_sets"] = dict(saved, **{account: dict(sets)})
+                return
+            sets.clear()
+            sets.update(updated)
+            render()
+
+        def add():
+            name = name_field.get().strip()
+            if not 1 <= len(name) <= 70:
+                messagebox.showerror("Название набора", "Введи от 1 до 70 символов.", parent=dialog)
+                return
+            existing = next((item for item in sets if item.casefold() == name.casefold()), None)
+            if existing and not messagebox.askyesno("Сохранить набор", f"Заменить набор «{existing}»?",
+                                                   parent=dialog):
+                return
+            updated = dict(sets)
+            if existing:
+                del updated[existing]
+            updated[name] = sorted(available & self.selected)
+            persist(updated)
+
+        def apply(name):
+            self.selected = available.intersection(sets[name])
+            self.render_groups()
+            dialog.destroy()
+
+        def delete(name):
+            if messagebox.askyesno("Удалить набор", f"Удалить набор «{name}»?", parent=dialog):
+                persist({label: ids for label, ids in sets.items() if label != name})
+
+        def render():
+            for child in rows.winfo_children():
+                child.destroy()
+            if not sets:
+                ctk.CTkLabel(rows, text="Сохранённых наборов пока нет.", font=self.ui_font).grid(pady=8)
+            for row, name in enumerate(sorted(sets, key=str.casefold)):
+                ids = sets[name]
+                count = len(available.intersection(ids))
+                ctk.CTkLabel(rows, text=f"{name} · доступно {count} из {len(ids)}",
+                             wraplength=270, justify="left", font=self.ui_font).grid(
+                    row=row, column=0, sticky="w", padx=6)
+                button = self.button(rows, row, 1, "Выбрать", lambda item=name: apply(item), width=83)
+                if not count:
+                    button.configure(state="disabled")
+                self.button(rows, row, 2, "Удалить", lambda item=name: delete(item), width=78)
+
+        add_button = self.button(form, 0, 1, "Сохранить выбор", add, width=135)
+        if not selected_count:
+            add_button.configure(state="disabled")
+        self.button(dialog, 3, 0, "Закрыть", dialog.destroy)
+        render()
+        self.finish_modal(dialog)
+
     def refresh_templates(self):
         selected = self.template_choice.get()
         self.template_files = list_templates()
@@ -673,6 +757,7 @@ class App(ctk.CTk):
         state = "normal" if self.template_choice.get() in self.template_files else "disabled"
         self.load_template_button.configure(state=state)
         self.delete_template_button.configure(state=state)
+        self.copy_template_button.configure(state=state)
 
     def new_template(self):
         if (self.body.get("1.0", "end-1c").strip() or self.photos) and not messagebox.askyesno(
@@ -699,9 +784,21 @@ class App(ctk.CTk):
         self.refresh_templates()
         self.record(f"Удалён шаблон «{name}».")
 
-    def store_template(self):
+    def copy_template(self):
+        name = self.template_choice.get()
+        path = self.template_files.get(name)
+        if not path:
+            return
+        try:
+            content = load_template(path)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            messagebox.showerror("Копия шаблона", str(error), parent=self)
+            return
+        self.store_template(content, f"{name[:70]} — копия")
+
+    def store_template(self, content=None, suggested_name=""):
         dialog = ctk.CTkToplevel(self, fg_color=PANEL_BG)
-        dialog.title("Сохранение шаблона")
+        dialog.title("Сохранение копии" if content else "Сохранение шаблона")
         dialog.resizable(False, False)
         dialog.transient(self)
         self.update_idletasks()
@@ -711,12 +808,14 @@ class App(ctk.CTk):
         dialog.geometry(f"{width}x{height}+{x}+{y}")
         dialog.grid_columnconfigure((0, 1), weight=1, uniform="template")
         self.heading(dialog, "Сохранить шаблон", 2)
-        ctk.CTkLabel(dialog, text="Сохраним описание и фото из редактора.", font=self.ui_font,
+        source_note = "Скопируем текст и фотографии выбранного шаблона." if content else (
+            "Сохраним описание и фото из редактора.")
+        ctk.CTkLabel(dialog, text=source_note, font=self.ui_font,
                      text_color=MUTED_TEXT).grid(row=1, column=0, columnspan=2, padx=12, sticky="w")
         ctk.CTkLabel(dialog, text="Название шаблона", font=self.ui_font).grid(
             row=2, column=0, columnspan=2, padx=12, pady=(8, 0), sticky="w")
 
-        name_value = ctk.StringVar(master=dialog)
+        name_value = ctk.StringVar(master=dialog, value=suggested_name)
         field = self.entry(dialog, 3, 0, None)
         field.configure(textvariable=name_value)
         field.grid_configure(columnspan=2, padx=12, pady=(2, 3))
@@ -730,13 +829,19 @@ class App(ctk.CTk):
             nonlocal pending_overwrite
             name = name_value.get().strip()
             key = template_key(name)
-            if pending_overwrite != key and any(template_key(item) == key for item in self.template_files):
+            exists = any(template_key(item) == key for item in self.template_files)
+            if content is not None and exists:
+                hint.configure(text="Для копии введи другое название.")
+                return
+            if pending_overwrite != key and exists:
                 pending_overwrite = key
                 hint.configure(text="Такое название уже есть. Перезаписать шаблон?")
                 save_button.configure(text="Перезаписать")
                 return
             try:
-                save_template(name, self.body.get("1.0", "end-1c"), self.photos, self.photo_names)
+                values = content if content is not None else (
+                    self.body.get("1.0", "end-1c"), self.photos, self.photo_names)
+                save_template(name, *values)
             except (OSError, ValueError, KeyError, TypeError) as error:
                 hint.configure(text=str(error))
                 return
@@ -857,55 +962,104 @@ class App(ctk.CTk):
                                      state="normal" if count else "disabled")
 
     def preview_photos(self):
-        photos = tuple(self.photos)
-        if not photos:
+        if not self.photos:
             return
-        names = tuple(self.photo_names)
-        dialog = ctk.CTkToplevel(self, fg_color=PANEL_BG)
-        dialog.title("Предпросмотр фотографий")
-        dialog.geometry("620x460")
-        dialog.minsize(620, 460)
-        dialog.transient(self)
-        dialog.grid_columnconfigure(0, weight=1)
-        dialog.grid_rowconfigure(1, weight=1)
-        caption = ctk.CTkLabel(dialog, text="", font=self.ui_font, wraplength=560)
-        caption.grid(row=0, column=0, padx=10, pady=(8, 2))
-        photo = ctk.CTkLabel(dialog, text="", fg_color=FIELD_BG, corner_radius=8, font=self.ui_font)
+        dialog = self.popup("Фотографии объявления", "660x500")
+        dialog.grid_rowconfigure(0, weight=1)
+        frame = ctk.CTkFrame(dialog, fg_color="transparent")
+        frame.grid(row=0, column=0, sticky="nsew")
+        labels = [self.photo_names[i] if i < len(self.photo_names) else Path(path).name
+                  for i, path in enumerate(self.photos)]
+        items = list(zip(self.photos, labels))
+
+        def changed():
+            self.photos = [path for path, _ in items]
+            self.photo_names = [name for _, name in items]
+            self.show_photos()
+
+        display = self.photo_gallery(frame, items, changed)
+        dialog.bind("<Left>", lambda _: display(-1))
+        dialog.bind("<Right>", lambda _: display(1))
+        self.button(dialog, 1, 0, "Закрыть", dialog.destroy)
+        self.finish_modal(dialog)
+
+    def photo_gallery(self, frame, items, changed=None):
+        frame.grid_columnconfigure(0, weight=1)
+        frame.grid_rowconfigure(1, weight=1)
+        caption = ctk.CTkLabel(frame, text="", font=self.ui_font, wraplength=510)
+        caption.grid(row=0, column=0, padx=10, pady=3)
+        photo = ctk.CTkLabel(frame, text="", fg_color=FIELD_BG, corner_radius=8, font=self.ui_font)
         photo.grid(row=1, column=0, padx=10, pady=4, sticky="nsew")
-        controls = ctk.CTkFrame(dialog, fg_color="transparent")
-        controls.grid(row=2, column=0, padx=10, pady=4, sticky="ew")
-        controls.grid_columnconfigure((0, 1, 2), weight=1)
+        nav = ctk.CTkFrame(frame, fg_color="transparent")
+        nav.grid(row=2, column=0, padx=10, pady=3)
         index = 0
 
         def display(step=0):
             nonlocal index
-            index = min(max(0, index + step), len(photos) - 1)
-            path = Path(photos[index])
-            name = names[index] if index < len(names) else path.name
-            caption.configure(text=f"{index + 1} из {len(photos)} · {name}")
-            previous.configure(state="normal" if index else "disabled")
-            following.configure(state="normal" if index + 1 < len(photos) else "disabled")
-            try:
-                with Image.open(path) as original:
-                    original.draft("RGB", (560, 340))
-                    picture = ImageOps.exif_transpose(original)
-                    picture.thumbnail((560, 340), Image.Resampling.LANCZOS)
-                    preview = ctk.CTkImage(light_image=picture.convert("RGBA"), size=picture.size)
-            except (OSError, ValueError, Image.DecompressionBombError):
-                photo.configure(image=None, text="Не удалось открыть фотографию.")
+            index = max(0, min(index + step, len(items) - 1))
+            if not items:
+                caption.configure(text="Фотографий нет")
+                photo.configure(image=None, text="")
             else:
-                photo.configure(image=preview, text="")
+                path, name = items[index]
+                caption.configure(text=f"{index + 1} из {len(items)} · {name}")
+                try:
+                    with Image.open(path) as original:
+                        original.draft("RGB", (520, 290))
+                        picture = ImageOps.exif_transpose(original)
+                        picture.thumbnail((520, 290), Image.Resampling.LANCZOS)
+                        preview = ctk.CTkImage(light_image=picture.convert("RGBA"), size=picture.size)
+                except (OSError, ValueError, Image.DecompressionBombError):
+                    photo.configure(image=None, text="Не удалось открыть фотографию.")
+                else:
+                    photo.configure(image=preview, text="")
+            for button, enabled in ((previous, index > 0), (following, index + 1 < len(items))):
+                button.configure(state="normal" if enabled else "disabled")
+            if changed:
+                for button, enabled in ((earlier, index > 0), (later, index + 1 < len(items)), (remove, bool(items))):
+                    button.configure(state="normal" if enabled else "disabled")
 
-        previous = self.button(controls, 0, 0, "← Назад", lambda: display(-1))
-        self.button(controls, 0, 1, "Закрыть", dialog.destroy)
-        following = self.button(controls, 0, 2, "Вперёд →", lambda: display(1))
-        dialog.bind("<Left>", lambda _: display(-1))
-        dialog.bind("<Right>", lambda _: display(1))
-        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        def move(step):
+            other = index + step
+            items[index], items[other] = items[other], items[index]
+            changed()
+            display(step)
+
+        def delete():
+            del items[index]
+            changed()
+            display()
+
+        previous = self.button(nav, 0, 0, "← Фото", lambda: display(-1), width=82)
+        following = self.button(nav, 0, 1, "Фото →", lambda: display(1), width=82)
+        if changed:
+            tools = ctk.CTkFrame(frame, fg_color="transparent")
+            tools.grid(row=3, column=0, padx=10, pady=2)
+            earlier = self.button(tools, 0, 0, "На позицию раньше", lambda: move(-1), width=135)
+            later = self.button(tools, 0, 1, "На позицию позже", lambda: move(1), width=135)
+            remove = self.button(tools, 0, 2, "Убрать фото", delete, width=106)
         display()
-        dialog.focus_set()
+        return display
+
+    def popup(self, title, geometry, parent=None):
+        parent = parent or self
+        dialog = ctk.CTkToplevel(parent, fg_color=PANEL_BG)
+        dialog.title(title)
+        dialog.geometry(geometry)
+        dialog.transient(parent)
+        dialog.grid_columnconfigure(0, weight=1)
+        dialog.bind("<Escape>", lambda _: dialog.destroy())
+        return dialog
+
+    @staticmethod
+    def finish_modal(dialog):
+        previous = dialog.tk.call("grab", "current", dialog._w)
         dialog.wait_visibility()
         dialog.grab_set()
+        dialog.focus_set()
+        dialog.wait_window()
+        if previous and dialog.tk.call("winfo", "exists", previous):
+            dialog.tk.call("grab", "set", previous)
 
     def show_help(self):
         dialog = ctk.CTkToplevel(self)
@@ -1007,7 +1161,9 @@ class App(ctk.CTk):
                          anchor="w", justify="left", wraplength=390,
                          text_color=MUTED_TEXT, font=self.ui_font).grid(row=1, column=0, padx=8, sticky="ew")
             if job["status"] == "waiting":
-                self.button(line, 0, 1, "Отменить", lambda item=job: self.cancel_schedule(item))
+                edit = self.button(line, 0, 1, "Изменить", lambda item=job: self.edit_schedule(item))
+                self.schedule_run_buttons.append((edit, job["account"]))
+                self.button(line, 1, 1, "Отменить", lambda item=job: self.cancel_schedule(item))
             elif job["status"] == "missed":
                 button = self.button(line, 0, 1, "Запустить", lambda item=job: self.run_missed(item))
                 self.schedule_run_buttons.append((button, job["account"]))
@@ -1024,9 +1180,7 @@ class App(ctk.CTk):
             return
         dialog = self.schedule_window
         try:
-            due = datetime.strptime(self.schedule_due.get().strip(), TIME_FORMAT)
-            if due <= datetime.now():
-                raise ValueError
+            due = self.parse_due(self.schedule_due.get())
         except ValueError:
             messagebox.showerror("Время публикации", "Введи будущие дату и время в формате ДД.ММ.ГГГГ ЧЧ:ММ.",
                                  parent=dialog)
@@ -1036,15 +1190,16 @@ class App(ctk.CTk):
             return
         groups, body, files, interval = details
         timestamp = due.strftime(TIME_FORMAT)
-        repeat = self.confirm(groups, interval, timestamp=timestamp, parent=dialog)
+        repeat = self.confirm(groups, body, files, interval, timestamp=timestamp, parent=dialog,
+                              names=self.photo_names)
         if repeat is None:
             return
         if due <= datetime.now():
             messagebox.showerror("Время публикации", "Выбранное время уже наступило.", parent=dialog)
             return
-        label = next((line.strip() for line in body.splitlines() if line.strip()), "Объявление с фото")
         try:
-            self.schedule.add(due, self.account_id, label[:90], groups, body, files, interval, repeat)
+            self.schedule.add(due, self.account_id, self.publication_label(body), groups, body, files,
+                              interval, repeat, names=self.photo_names)
         except OSError as error:
             self.record("Не удалось сохранить задание. " + describe(error))
             messagebox.showerror("Планировщик", "Проверь папку данных и доступность фотографий.", parent=dialog)
@@ -1052,6 +1207,117 @@ class App(ctk.CTk):
         self.repeat_choice.deselect()
         self.record(f"Публикация запланирована на {timestamp} · групп: {len(groups)}.")
         self.render_schedule()
+
+    def edit_schedule(self, job):
+        if (self.pending is not None or self.schedule is None or job["account"] != self.account_id
+                or self.group_status is not None):
+            return
+        job = self.schedule.jobs[job["id"]]
+        if job["status"] != "waiting":
+            return
+        dialog = self.popup("Редактирование задания", "710x625", self.schedule_window)
+        dialog.minsize(635, 575)
+        dialog.grid_rowconfigure(1, weight=1)
+        form = ctk.CTkFrame(dialog, fg_color="transparent")
+        form.grid(row=0, column=0, padx=10, pady=5, sticky="ew")
+        form.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(form, text="Дата и время ПК", font=self.ui_font).grid(row=0, column=0, padx=6)
+        due_field = self.entry(form, 0, 1, "ДД.ММ.ГГГГ ЧЧ:ММ",
+                               datetime.fromisoformat(job["due"]).strftime(TIME_FORMAT))
+        ctk.CTkLabel(form, text="Пауза, сек.", font=self.ui_font).grid(row=0, column=2, padx=6)
+        interval = self.entry(form, 0, 3, "60", str(job["interval"]))
+        interval.configure(width=80)
+        tabs = ctk.CTkTabview(dialog, fg_color=PANEL_BG)
+        tabs.grid(row=1, column=0, padx=10, pady=3, sticky="nsew")
+        editor = tabs.add("Объявление")
+        body = ctk.CTkTextbox(editor, wrap="word", fg_color=FIELD_BG, font=self.ui_font)
+        body.pack(fill="both", expand=True)
+        body.insert("1.0", job["body"])
+        self.bind_paste(body)
+
+        media = tabs.add("Фотографии")
+        media.grid_columnconfigure(0, weight=1)
+        media.grid_rowconfigure(0, weight=1)
+        view = ctk.CTkFrame(media, fg_color="transparent")
+        view.grid(row=0, column=0, sticky="nsew")
+        files = self.schedule.files(job)
+        names = job.get("photo_names", ())
+        photos = [(path, names[i] if i < len(names) else path.name) for i, path in enumerate(files)]
+        redraw = self.photo_gallery(view, photos, lambda: None)
+
+        def add_photos():
+            incoming = filedialog.askopenfilenames(
+                parent=dialog, title="Добавить фото в задание",
+                filetypes=[("Фото JPEG и PNG", "*.jpg *.jpeg *.png")])
+            existing = {os.path.normcase(os.path.normpath(str(path))) for path, _ in photos}
+            additions = [(Path(path), Path(path).name) for path in incoming
+                         if os.path.normcase(os.path.normpath(path)) not in existing]
+            if len(photos) + len(additions) > 10:
+                messagebox.showerror("Фотографии", "В одном объявлении можно выбрать до 10 фото.", parent=dialog)
+                return
+            photos.extend(additions)
+            redraw()
+
+        self.button(media, 1, 0, "Добавить фото", add_photos, width=105)
+        group_tab = tabs.add("Группы")
+        rows = ctk.CTkScrollableFrame(group_tab, fg_color=FIELD_BG)
+        rows.pack(fill="both", expand=True)
+        chosen = dict(job["groups"])
+        available = dict(self.groups)
+        groups = dict(available)
+        for key, title in chosen.items():
+            groups.setdefault(key, f"{title} (недоступна)")
+        choices = []
+        for index, (key, title) in enumerate(groups.items()):
+            option = ctk.CTkCheckBox(rows, text=title, font=self.ui_font)
+            option.grid(row=index, column=0, padx=8, pady=5, sticky="w")
+            if key in chosen:
+                option.select()
+            choices.append((key, title, option))
+
+        def save():
+            try:
+                due = self.parse_due(due_field.get())
+            except ValueError:
+                messagebox.showerror("Время публикации", "Введи будущие дату и время в формате ДД.ММ.ГГГГ ЧЧ:ММ.",
+                                     parent=dialog)
+                return
+            selection = [(key, available[key] if key in available else chosen[key])
+                         for key, _, option in choices if option.get()]
+            text = body.get("1.0", "end-1c").strip()
+            paths = tuple(path for path, _ in photos)
+            pause = self.validate_publication(selection, text, paths, interval.get(), parent=dialog)
+            if pause is None:
+                return
+            names = [name for _, name in photos]
+            repeat = self.confirm(selection, text, paths, pause, timestamp=due.strftime(TIME_FORMAT),
+                                  initial_repeat=job["repeat"], parent=dialog, names=names)
+            if repeat is None:
+                return
+            try:
+                self.schedule.edit(job["id"], due, self.publication_label(text), selection,
+                                   text, paths, pause, repeat, names=names)
+            except (OSError, ValueError) as error:
+                messagebox.showerror("Планировщик", str(error), parent=dialog)
+                return
+            self.record(f"Задание изменено · {due.strftime(TIME_FORMAT)} · групп: {len(selection)}.")
+            dialog.destroy()
+            self.render_schedule()
+
+        self.button(dialog, 2, 0, "Проверить и сохранить", save, primary=True)
+        self.button(dialog, 3, 0, "Отмена", dialog.destroy)
+        self.finish_modal(dialog)
+
+    @staticmethod
+    def parse_due(value):
+        due = datetime.strptime(value.strip(), TIME_FORMAT)
+        if due <= datetime.now():
+            raise ValueError
+        return due
+
+    @staticmethod
+    def publication_label(body):
+        return next((line.strip() for line in body.splitlines() if line.strip()), "Объявление с фото")[:90]
 
     def cancel_schedule(self, job):
         if messagebox.askyesno("Отменить публикацию", "Отменить это запланированное задание?",
@@ -1063,8 +1329,8 @@ class App(ctk.CTk):
     def run_missed(self, job):
         if self.pending is not None or self.account_id != job["account"] or self.group_status is not None:
             return
-        repeat = self.confirm(job["groups"], job["interval"], initial_repeat=job["repeat"],
-                              parent=self.schedule_window)
+        repeat = self.confirm(job["groups"], job["body"], self.schedule.files(job), job["interval"],
+                              initial_repeat=job["repeat"], parent=self.schedule_window, names=job.get("photo_names", ()))
         if (repeat is not None and self.schedule is not None and self.pending is None
                 and self.account_id == job["account"] and self.group_status is None):
             self.start_scheduled(job, repeat)
@@ -1109,7 +1375,7 @@ class App(ctk.CTk):
 
     def start_scheduled(self, job, repeat):
         available = {key for key, _ in self.groups}
-        targets = [key for key, title in job["groups"] if key in available]
+        targets = [(key, title) for key, title in job["groups"] if key in available]
         missing = [title for key, title in job["groups"] if key not in available]
         for title in missing:
             self.record(f"Планировщик · {title} · пропуск: группа недоступна.")
@@ -1142,79 +1408,180 @@ class App(ctk.CTk):
     def publication_details(self):
         chosen = [(key, title) for key, title in self.groups if key in self.selected]
         body = self.body.get("1.0", "end-1c").strip()
-        files = tuple(self.photos)
-        interval_text = self.interval.get().strip()
-        if not chosen:
-            messagebox.showerror("Выбор групп", "Отметь хотя бы одну группу.")
-            return
-        if not re.fullmatch(r"[0-9]{1,5}", interval_text) or not 1 <= int(interval_text) <= 86400:
-            messagebox.showerror("Пауза", "Введи целое число от 1 до 86 400 секунд.")
-            return
-        interval = int(interval_text)
-        if not body and not files:
-            messagebox.showerror("Объявление пустое", "Добавь текст или фото.")
-            return
+        files = tuple(Path(file) for file in self.photos)
+        interval = self.validate_publication(chosen, body, files, self.interval.get())
+        if interval is not None:
+            return chosen, body, files, interval
+
+    def validate_publication(self, groups, body, files, interval_text, parent=None):
+        interval_text = interval_text.strip()
+        error = None
         limit = 1024 if files else 4096
-        if len(body.encode("utf-16-le")) // 2 > limit:
-            messagebox.showerror("Текст слишком длинный", "Лимит для этого объявления — {}.".format(limit))
-            return
-        if len(files) > 10:
-            messagebox.showerror("Слишком много фото", "Выбери до 10 фото.")
-            return
-        return chosen, body, tuple(Path(file) for file in files), interval
+        if not groups:
+            error = "Отметь хотя бы одну группу."
+        elif not re.fullmatch(r"[0-9]{1,5}", interval_text) or not 1 <= int(interval_text) <= 86400:
+            error = "Введи паузу от 1 до 86 400 секунд."
+        elif not body and not files:
+            error = "Добавь текст или фото."
+        elif len(body.encode("utf-16-le")) // 2 > limit:
+            error = f"Лимит текста для этого объявления — {limit}."
+        elif len(files) > 10:
+            error = "Выбери до 10 фото."
+        if error:
+            messagebox.showerror("Проверка публикации", error, parent=parent or self)
+            return None
+        return int(interval_text)
 
     def publish(self):
         details = self.publication_details()
         if details is None:
             return
         chosen, body, files, interval = details
-        repeat = self.confirm(chosen, interval)
+        repeat = self.confirm(chosen, body, files, interval, names=self.photo_names)
         if repeat is None or self.pending is not None:
             return
         if not self.save_draft():
             return
         self.repeat_choice.deselect()
-        self.start_publication([key for key, _ in chosen], body, files, interval, repeat, lambda _: None)
+        self.start_publication(chosen, body, files, interval, repeat, lambda _: None)
 
-    def start_publication(self, targets, body, files, interval, repeat, done):
+    def show_retry(self):
+        if self.pending is not None or self.account_id is None or self.group_status is not None:
+            return
+        store = RetryStore(self.account_id)
+        try:
+            batch = store.load()
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Повтор отправки", describe(error), parent=self)
+            return
+        if not batch:
+            messagebox.showinfo("Повтор отправки", "Сохранённых ошибок отправки пока нет.", parent=self)
+            return
+        dialog = self.popup("Повтор отправки по группам", "640x490")
+        dialog.grid_rowconfigure(2, weight=1)
+        text = "Последняя публикация с ошибками"
+        ctk.CTkLabel(dialog, text=text, font=self.heading_font).grid(row=0, column=0, padx=10, pady=8)
+        ctk.CTkLabel(
+            dialog, text="Если доставка не подтверждена, открой группу в Telegram. "
+            "Отметь её только если убедился, что объявления там нет.",
+            justify="left", wraplength=570, font=self.ui_font).grid(row=1, column=0, padx=10, pady=6)
+        rows = ctk.CTkScrollableFrame(dialog, fg_color=FIELD_BG)
+        rows.grid(row=2, column=0, padx=10, pady=4, sticky="nsew")
+        rows.grid_columnconfigure(0, weight=1)
+        available = dict(self.groups)
+        choices = []
+        for row, (key, name, status) in enumerate(batch["groups"]):
+            reason = "Доставка не подтверждена" if status == "uncertain" else "Ошибка отправки"
+            if key not in available:
+                reason = "Группа недоступна"
+            option = ctk.CTkCheckBox(rows, text=f"{available.get(key, name)} · {reason}", font=self.ui_font)
+            option.grid(row=row, column=0, padx=10, pady=6, sticky="w")
+            if key not in available:
+                option.configure(state="disabled")
+            elif status == "failed":
+                option.select()
+            choices.append((key, name, status, option))
+        result = []
+
+        def review():
+            groups = [(key, available[key]) for key, _, _, option in choices if option.get() and key in available]
+            if not groups:
+                messagebox.showinfo("Повтор отправки", "Выбери хотя бы одну доступную группу.", parent=dialog)
+                return
+            verified = {key for key, _, status, option in choices if option.get() and status == "uncertain"}
+            if verified and not messagebox.askyesno(
+                    "Проверка доставки", "Ты проверил выбранные группы и объявления там нет?", parent=dialog):
+                return
+            files = store.files(batch)
+            if self.confirm(groups, batch["body"], files, batch["interval"],
+                            parent=dialog, names=batch.get("photo_names", ()), retry=True) is not None:
+                result.append((groups, files, verified))
+                dialog.destroy()
+
+        self.button(dialog, 3, 0, "Предпросмотр и отправка", review, primary=True)
+        self.button(dialog, 4, 0, "Закрыть", dialog.destroy)
+        account = self.account_id
+        self.finish_modal(dialog)
+        if result and account == self.account_id and self.pending is None:
+            groups, files, verified = result[0]
+            self.start_publication(groups, batch["body"], files, batch["interval"], False,
+                                   lambda _: None, retry_batch=batch, verified=verified)
+
+    async def publish_with_retry(self, account, groups, body, files, interval, repeat, retry_batch, verified):
+        store = RetryStore(account)
+        if retry_batch is None:
+            try:
+                revision, names = await asyncio.to_thread(store.stage, files)
+            except (OSError, ValueError):
+                self.publisher.log("Не удалось сделать копию объявления для журнала повторной отправки.")
+                return await self.publisher.publish([key for key, _ in groups], body, files, interval,
+                                                    self.stop, repeat)
+            batch = dict(revision=revision, photos=names, body=body, interval=interval,
+                         photo_names=[Path(path).name for path in files])
+            files = store.files(batch)
+        else:
+            batch = dict(retry_batch)
+        outcomes = {}
+        keep = retry_batch is not None
+        try:
+            return await self.publisher.publish([key for key, _ in groups], body, files, interval, self.stop,
+                                                repeat, outcomes=outcomes, verified=verified)
+        finally:
+            batch["groups"] = retry_groups(groups, outcomes, batch.get("groups", []))
+            try:
+                if batch["groups"] or retry_batch is not None:
+                    store.save(batch if batch["groups"] else None)
+                    keep = bool(batch["groups"])
+            except (OSError, ValueError):
+                self.publisher.log("Не удалось обновить журнал повторной отправки.")
+            if not keep:
+                store.discard(batch["revision"])
+
+    def start_publication(self, groups, body, files, interval, repeat, done, retry_batch=None, verified=()):
         self.stop.clear()
         self.publishing = True
-        self.run(self.publisher.publish(targets, body, files, interval, self.stop, repeat), done)
+        self.run(self.publish_with_retry(self.account_id, groups, body, files, interval, repeat,
+                                         retry_batch, verified), done)
 
-    def confirm(self, groups, interval, timestamp=None, initial_repeat=None, parent=None):
-        parent = parent or self
-        dialog = ctk.CTkToplevel(parent)
-        dialog.title("Подтверждение публикации")
-        dialog.geometry("460x370")
-        dialog.transient(parent)
-        dialog.grid_columnconfigure(0, weight=1)
+    def confirm(self, groups, body, files, interval, timestamp=None, initial_repeat=None,
+                parent=None, names=(), retry=False):
+        dialog = self.popup("Предпросмотр публикации", "690x595", parent)
+        dialog.minsize(610, 520)
         dialog.grid_rowconfigure(1, weight=1)
-        note = "Групп: {}. Пауза: {} сек.".format(len(groups), interval)
+        note = f"От имени {self.account_name} · Групп: {len(groups)} · Пауза: {interval} сек."
         if timestamp:
-            note = f"{timestamp} по времени ПК\n{note}"
-        ctk.CTkLabel(dialog, text=note, wraplength=425, font=self.ui_font).grid(row=0, column=0, padx=10, pady=8)
-        names = ctk.CTkTextbox(dialog, wrap="word", font=self.ui_font)
-        names.grid(row=1, column=0, padx=10, sticky="nsew")
-        names.insert("1.0", "\n".join("• " + title for _, title in groups))
-        names.configure(state="disabled")
-        repeat = self.repeat_checkbox(dialog)
-        if initial_repeat is None:
-            initial_repeat = self.repeat_choice.get()
-        if initial_repeat:
-            repeat.select()
-        repeat.grid(row=2, column=0, padx=10, pady=6, sticky="w")
+            note += f"\n{timestamp} по времени ПК"
+        ctk.CTkLabel(dialog, text=note, wraplength=575, font=self.ui_font).grid(row=0, column=0, padx=10, pady=8)
+        tabs = ctk.CTkTabview(dialog, fg_color=PANEL_BG)
+        tabs.grid(row=1, column=0, padx=10, pady=4, sticky="nsew")
+        def read_only(tab, value):
+            frame = tabs.add(tab)
+            field = ctk.CTkTextbox(frame, wrap="word", font=self.ui_font, fg_color=FIELD_BG)
+            field.pack(fill="both", expand=True)
+            field.insert("1.0", value)
+            field.configure(state="disabled")
+
+        read_only("Объявление", body or "Публикация содержит только фотографии.")
+        photo_frame = tabs.add(f"Фото ({len(files)})")
+        photos = [(path, names[i] if i < len(names) else Path(path).name) for i, path in enumerate(files)]
+        self.photo_gallery(photo_frame, photos)
+        read_only(f"Группы ({len(groups)})", "\n".join("• " + title for _, title in groups))
+        if not retry:
+            repeat = self.repeat_checkbox(dialog)
+            checked = self.repeat_choice.get() if initial_repeat is None else initial_repeat
+            if checked:
+                repeat.select()
+            repeat.grid(row=2, column=0, padx=14, pady=6, sticky="w")
         result = []
 
         def accept():
-            result.append(bool(repeat.get()))
+            result.append(False if retry else bool(repeat.get()))
             dialog.destroy()
 
         action = "Подтвердить расписание" if timestamp else "Подтвердить отправку от моего имени"
-        self.button(dialog, 3, 0, action, accept)
+        self.button(dialog, 3, 0, action, accept, primary=True)
         self.button(dialog, 4, 0, "Отмена", dialog.destroy)
-        dialog.bind("<Escape>", lambda _: dialog.destroy())
-        dialog.after(50, lambda: dialog.grab_set() if dialog.winfo_exists() else None)
-        self.wait_window(dialog)
+        self.finish_modal(dialog)
         return result[0] if result else None
 
     def request_stop(self):
