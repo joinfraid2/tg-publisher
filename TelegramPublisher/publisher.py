@@ -370,6 +370,7 @@ class Publisher:
             "Очередь остановлена" if failed else "Очередь завершена")
         self.log("{} · отправлено {} · пропущено {} · ошибок {} · обработано {}/{}.".format(
             ending, sent, skipped, failed, processed, len(targets)))
+        return sent, skipped, failed, stop.is_set()
 
     async def send(self, entity, body, photos, prefix):
         send_as = "me" if isinstance(entity, types.Channel) else None

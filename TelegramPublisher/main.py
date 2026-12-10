@@ -4,7 +4,7 @@ import queue
 import re
 import threading
 import webbrowser
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from tkinter import Menu, filedialog, messagebox
 
@@ -12,6 +12,7 @@ import customtkinter as ctk
 from telethon import errors
 
 from publisher import DATA, Publisher, acquire_lock, describe, read_json, save_json, valid_credentials
+from scheduler import Scheduler, START_WINDOW, STATUS, TIME_FORMAT
 from templates import ROOT, list_templates, load_template, save_template, template_key
 
 
@@ -98,6 +99,9 @@ class App(ctk.CTk):
         self.publishing = False
         self.closing = False
         self.login_step = None
+        self.schedule = None
+        self.active_schedule = None
+        self.schedule_window = None
         self.log_file = DATA / "publication.log"
         self.paste_menu = Menu(self, tearoff=False, background="#242424", foreground="#f2f2f2")
         self.paste_menu.add_command(label="Вставить     Ctrl+V")
@@ -108,6 +112,12 @@ class App(ctk.CTk):
         self.build_groups()
         self.build_actions()
         self.build_log()
+        try:
+            self.schedule = Scheduler()
+            self.schedule.recover(datetime.now())
+        except (OSError, ValueError, TypeError, KeyError):
+            self.schedule = None
+            self.record("Не удалось открыть планировщик. Проверь папку data/schedule.")
         self.refresh_templates()
         self.interval.insert(0, str(self.settings.get("interval", 60)))
         self.body.insert("1.0", self.settings.get("body", ""))
@@ -186,11 +196,12 @@ class App(ctk.CTk):
         self.account_dot.pack(side="left")
         self.account_label = ctk.CTkLabel(status, text="Аккаунт не подключён", anchor="w", font=self.ui_font)
         self.account_label.pack(side="left", padx=(6, 0))
-        self.button(frame, 0, 1, "Как начать", self.show_help)
-        self.logout_button = self.button(frame, 0, 2, "Выйти из сессии", self.log_out, width=126)
+        self.schedule_button = self.button(frame, 0, 1, "Планировщик", self.show_schedule, width=116)
+        self.button(frame, 0, 2, "Как начать", self.show_help)
+        self.logout_button = self.button(frame, 0, 3, "Выйти из сессии", self.log_out, width=126)
 
         self.login_fields = ctk.CTkFrame(frame, fg_color="transparent")
-        self.login_fields.grid(row=1, column=0, columnspan=3, padx=4, pady=(0, 5), sticky="ew")
+        self.login_fields.grid(row=1, column=0, columnspan=4, padx=4, pady=(0, 5), sticky="ew")
         self.login_fields.grid_columnconfigure((0, 1, 2), weight=1)
         self.api_id = self.entry(self.login_fields, 0, 0, "API ID", str(self.settings.get("api_id", "")))
         self.api_hash = self.entry(self.login_fields, 0, 1, "API hash", self.settings.get("api_hash", ""), True)
@@ -360,15 +371,21 @@ class App(ctk.CTk):
                 done(future.result())
             except Exception as error:
                 self.record(describe(error))
+                if self.active_schedule is not None:
+                    self.finish_scheduled(None)
             if self.closing:
                 self.loop.call_soon_threadsafe(self.loop.stop)
                 self.destroy()
                 return
             self.update_controls()
+        if not self.closing and self.schedule:
+            self.check_schedule()
         self.after(100, self.poll)
 
     def update_controls(self):
         busy = self.pending is not None
+        if self.schedule_window is not None:
+            self.update_schedule_controls()
         connected = self.account_id is not None
         controls = (
             (self.connect_button, not busy),
@@ -376,6 +393,7 @@ class App(ctk.CTk):
             (self.groups_button, connected and not busy),
             (self.folder_choice, connected and not busy and len(self.folder_choices) > 1),
             (self.publish_button, connected and bool(self.groups) and not busy),
+            (self.schedule_button, self.schedule is not None),
             (self.save_button, not busy),
             (self.repeat_choice, not busy),
             (self.stop_button, self.publishing and not self.stop.is_set()),
@@ -841,7 +859,204 @@ class App(ctk.CTk):
         if self.save_draft():
             self.record("Черновик и выбор групп сохранены.")
 
-    def publish(self):
+    def show_schedule(self):
+        if self.schedule_window is not None:
+            self.schedule_window.lift()
+            return
+        if self.schedule is None:
+            return
+        dialog = self.schedule_window = ctk.CTkToplevel(self)
+        dialog.title("Планировщик публикаций")
+        dialog.geometry("700x560")
+        dialog.minsize(590, 440)
+        dialog.transient(self)
+        dialog.grid_columnconfigure(0, weight=1)
+        dialog.grid_rowconfigure(3, weight=1)
+        self.heading(dialog, "Планировщик публикаций")
+        ctk.CTkLabel(
+            dialog, text="Подготовь объявление и отметь группы в главном окне.\n"
+            "Для отправки оставь ПК включённым, приложение открытым и Telegram подключённым.",
+            justify="left", anchor="w", wraplength=545, font=self.ui_font,
+        ).grid(row=1, column=0, padx=12, pady=(3, 7), sticky="ew")
+        form = ctk.CTkFrame(dialog, fg_color=PANEL_BG)
+        form.grid(row=2, column=0, padx=12, pady=(0, 8), sticky="ew")
+        form.grid_columnconfigure(1, weight=1)
+        now = datetime.now() + timedelta(minutes=5)
+        ctk.CTkLabel(form, text="Местное время ПК", font=self.ui_font).grid(row=0, column=0, padx=8)
+        self.schedule_due = self.entry(form, 0, 1, "ДД.ММ.ГГГГ ЧЧ:ММ", now.strftime(TIME_FORMAT))
+        self.schedule_due.bind("<Return>", lambda _: self.add_schedule())
+        self.schedule_add = self.button(form, 0, 2, "Запланировать", self.add_schedule, width=125, primary=True)
+
+        self.schedule_list = ctk.CTkScrollableFrame(dialog, fg_color=PANEL_BG, label_text="Задания")
+        self.schedule_list.grid(row=3, column=0, padx=12, pady=4, sticky="nsew")
+        self.schedule_list.grid_columnconfigure(0, weight=1)
+        self.button(dialog, 4, 0, "Закрыть", self.close_schedule)
+        dialog.bind("<Escape>", lambda _: self.close_schedule())
+        dialog.protocol("WM_DELETE_WINDOW", self.close_schedule)
+        self.render_schedule()
+
+    def close_schedule(self):
+        window, self.schedule_window = self.schedule_window, None
+        window.destroy()
+
+    def render_schedule(self):
+        if self.schedule_window is None:
+            return
+        for widget in self.schedule_list.winfo_children():
+            widget.destroy()
+        self.schedule_run_buttons = []
+        jobs = self.schedule.ordered()
+        waiting = [job for job in jobs if job["status"] in ("waiting", "running")]
+        past = [job for job in reversed(jobs) if job["status"] not in ("waiting", "running")]
+        if not jobs:
+            ctk.CTkLabel(self.schedule_list, text="Запланированных публикаций пока нет.",
+                         font=self.ui_font, text_color=MUTED_TEXT).grid(padx=8, pady=8, sticky="w")
+        for row, job in enumerate(waiting + past):
+            line = ctk.CTkFrame(self.schedule_list, fg_color=FIELD_BG)
+            line.grid(row=row, column=0, pady=4, sticky="ew")
+            line.grid_columnconfigure(0, weight=1)
+            time = datetime.fromisoformat(job["due"]).strftime(TIME_FORMAT)
+            status = STATUS[job["status"]]
+            detail = job["detail"]
+            ctk.CTkLabel(line, text=f"{time}  ·  {status}  ·  Групп: {len(job['groups'])}",
+                         anchor="w", font=self.action_font).grid(row=0, column=0, padx=8, sticky="ew")
+            ctk.CTkLabel(line, text=f"{job['label']}\n{detail}" if detail else job["label"],
+                         anchor="w", justify="left", wraplength=390,
+                         text_color=MUTED_TEXT, font=self.ui_font).grid(row=1, column=0, padx=8, sticky="ew")
+            if job["status"] == "waiting":
+                self.button(line, 0, 1, "Отменить", lambda item=job: self.cancel_schedule(item))
+            elif job["status"] == "missed":
+                button = self.button(line, 0, 1, "Запустить", lambda item=job: self.run_missed(item))
+                self.schedule_run_buttons.append((button, job["account"]))
+        self.update_schedule_controls()
+
+    def update_schedule_controls(self):
+        ready = self.pending is None and self.account_id is not None and self.group_status is None
+        self.schedule_add.configure(state="normal" if ready and self.groups else "disabled")
+        for button, account in self.schedule_run_buttons:
+            button.configure(state="normal" if ready and account == self.account_id else "disabled")
+
+    def add_schedule(self):
+        if self.pending is not None or self.account_id is None or self.group_status is not None:
+            return
+        dialog = self.schedule_window
+        try:
+            due = datetime.strptime(self.schedule_due.get().strip(), TIME_FORMAT)
+            if due <= datetime.now():
+                raise ValueError
+        except ValueError:
+            messagebox.showerror("Время публикации", "Введи будущие дату и время в формате ДД.ММ.ГГГГ ЧЧ:ММ.",
+                                 parent=dialog)
+            return
+        details = self.publication_details()
+        if details is None:
+            return
+        groups, body, files, interval = details
+        timestamp = due.strftime(TIME_FORMAT)
+        repeat = self.confirm(groups, interval, timestamp=timestamp, parent=dialog)
+        if repeat is None:
+            return
+        if due <= datetime.now():
+            messagebox.showerror("Время публикации", "Выбранное время уже наступило.", parent=dialog)
+            return
+        label = next((line.strip() for line in body.splitlines() if line.strip()), "Объявление с фото")
+        try:
+            self.schedule.add(due, self.account_id, label[:90], groups, body, files, interval, repeat)
+        except OSError as error:
+            self.record("Не удалось сохранить задание. " + describe(error))
+            messagebox.showerror("Планировщик", "Проверь папку данных и доступность фотографий.", parent=dialog)
+            return
+        self.repeat_choice.deselect()
+        self.record(f"Публикация запланирована на {timestamp} · групп: {len(groups)}.")
+        self.render_schedule()
+
+    def cancel_schedule(self, job):
+        if messagebox.askyesno("Отменить публикацию", "Отменить это запланированное задание?",
+                               parent=self.schedule_window):
+            current = self.schedule.jobs[job["id"]]
+            if current["status"] == "waiting":
+                self.change_schedule(current, "cancelled")
+
+    def run_missed(self, job):
+        if self.pending is not None or self.account_id != job["account"] or self.group_status is not None:
+            return
+        repeat = self.confirm(job["groups"], job["interval"], initial_repeat=job["repeat"],
+                              parent=self.schedule_window)
+        if (repeat is not None and self.schedule is not None and self.pending is None
+                and self.account_id == job["account"] and self.group_status is None):
+            self.start_scheduled(job, repeat)
+
+    def change_schedule(self, job, status, detail=""):
+        try:
+            updated = self.schedule.finish(job, status, detail)
+        except OSError:
+            if self.schedule_window is not None:
+                self.close_schedule()
+            self.schedule = None
+            self.record("Не удалось сохранить статус задания. Планировщик приостановлен до перезапуска.")
+            self.update_controls()
+            return None
+        if status != "running":
+            status_line = f"Планировщик · {STATUS[status]} · {job['label']}"
+            self.record(f"{status_line} · {detail}" if detail else status_line)
+        self.render_schedule()
+        return updated
+
+    def check_schedule(self):
+        if self.tk.call("grab", "current", self._w):
+            return
+        now = datetime.now()
+        for job in self.schedule.ordered():
+            due = datetime.fromisoformat(job["due"])
+            if due > now:
+                break
+            if job["status"] != "waiting":
+                continue
+            if now - due >= START_WINDOW:
+                reason = "Приложение не смогло начать отправку в назначенное время."
+            elif self.account_id != job["account"]:
+                reason = "Аккаунт задания не подключён."
+            elif self.pending is not None or self.group_status is not None:
+                reason = "Приложение было занято."
+            else:
+                self.start_scheduled(job, job["repeat"])
+                return
+            if self.change_schedule(job, "missed", reason) is None:
+                return
+
+    def start_scheduled(self, job, repeat):
+        available = {key for key, _ in self.groups}
+        targets = [key for key, title in job["groups"] if key in available]
+        missing = [title for key, title in job["groups"] if key not in available]
+        for title in missing:
+            self.record(f"Планировщик · {title} · пропуск: группа недоступна.")
+        if not targets:
+            self.change_schedule(job, "failed", "Все выбранные группы недоступны.")
+            return
+        running = self.change_schedule(job, "running")
+        if running is None:
+            return
+        self.active_schedule = running
+        self.record(f"Планировщик · запуск · {job['label']}")
+        self.start_publication(targets, job["body"], self.schedule.files(job), job["interval"], repeat,
+                               lambda result: self.finish_scheduled(result, len(missing)))
+
+    def finish_scheduled(self, result, missing=0):
+        job, self.active_schedule = self.active_schedule, None
+        if result is None:
+            self.change_schedule(job, "failed", "Проверь журнал публикаций.")
+            return
+        sent, skipped, failed, stopped = result
+        skipped += missing
+        if stopped:
+            status = "stopped"
+        elif failed:
+            status = "partial" if sent else "failed"
+        else:
+            status = "partial" if skipped else "completed"
+        self.change_schedule(job, status, f"Отправлено {sent} · пропущено {skipped} · ошибок {failed}")
+
+    def publication_details(self):
         chosen = [(key, title) for key, title in self.groups if key in self.selected]
         body = self.body.get("1.0", "end-1c").strip()
         files = tuple(self.photos)
@@ -863,33 +1078,46 @@ class App(ctk.CTk):
         if len(files) > 10:
             messagebox.showerror("Слишком много фото", "Выбери до 10 фото.")
             return
+        return chosen, body, tuple(Path(file) for file in files), interval
+
+    def publish(self):
+        details = self.publication_details()
+        if details is None:
+            return
+        chosen, body, files, interval = details
         repeat = self.confirm(chosen, interval)
-        if repeat is None:
+        if repeat is None or self.pending is not None:
             return
         if not self.save_draft():
             return
-        self.stop.clear()
         self.repeat_choice.deselect()
-        self.publishing = True
-        self.run(self.publisher.publish(
-            [key for key, _ in chosen], body, files, interval, self.stop, repeat),
-            lambda _: None)
+        self.start_publication([key for key, _ in chosen], body, files, interval, repeat, lambda _: None)
 
-    def confirm(self, groups, interval):
-        dialog = ctk.CTkToplevel(self)
+    def start_publication(self, targets, body, files, interval, repeat, done):
+        self.stop.clear()
+        self.publishing = True
+        self.run(self.publisher.publish(targets, body, files, interval, self.stop, repeat), done)
+
+    def confirm(self, groups, interval, timestamp=None, initial_repeat=None, parent=None):
+        parent = parent or self
+        dialog = ctk.CTkToplevel(parent)
         dialog.title("Подтверждение публикации")
         dialog.geometry("460x370")
-        dialog.transient(self)
+        dialog.transient(parent)
         dialog.grid_columnconfigure(0, weight=1)
         dialog.grid_rowconfigure(1, weight=1)
         note = "Групп: {}. Пауза: {} сек.".format(len(groups), interval)
+        if timestamp:
+            note = f"{timestamp} по времени ПК\n{note}"
         ctk.CTkLabel(dialog, text=note, wraplength=425, font=self.ui_font).grid(row=0, column=0, padx=10, pady=8)
         names = ctk.CTkTextbox(dialog, wrap="word", font=self.ui_font)
         names.grid(row=1, column=0, padx=10, sticky="nsew")
         names.insert("1.0", "\n".join("• " + title for _, title in groups))
         names.configure(state="disabled")
         repeat = self.repeat_checkbox(dialog)
-        if self.repeat_choice.get():
+        if initial_repeat is None:
+            initial_repeat = self.repeat_choice.get()
+        if initial_repeat:
             repeat.select()
         repeat.grid(row=2, column=0, padx=10, pady=6, sticky="w")
         result = []
@@ -898,7 +1126,8 @@ class App(ctk.CTk):
             result.append(bool(repeat.get()))
             dialog.destroy()
 
-        self.button(dialog, 3, 0, "Подтвердить отправку от моего имени", accept)
+        action = "Подтвердить расписание" if timestamp else "Подтвердить отправку от моего имени"
+        self.button(dialog, 3, 0, action, accept)
         self.button(dialog, 4, 0, "Отмена", dialog.destroy)
         dialog.bind("<Escape>", lambda _: dialog.destroy())
         dialog.after(50, lambda: dialog.grab_set() if dialog.winfo_exists() else None)

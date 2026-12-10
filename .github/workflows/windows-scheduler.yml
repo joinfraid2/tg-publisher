@@ -1,0 +1,42 @@
+name: Test build TG Publisher 1.13
+on:
+  push:
+    branches: [windows-scheduler]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Build the Windows application
+        run: python windows-build/build.py --output TG_Publisher_1_13.exe --payload /tmp/tgp-payload.zip
+      - name: Verify the executable and bundled source
+        run: |
+          file TG_Publisher_1_13.exe | grep -F 'x86-64'
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          with ZipFile('/tmp/tgp-payload.zip') as bundle:
+              for name in ('main.py', 'scheduler.py', 'publisher.py', 'README.txt'):
+                  assert bundle.read('app/' + name) == (Path('TelegramPublisher') / name).read_bytes()
+              assert not any('/data/' in name or name.endswith('.session') for name in bundle.namelist())
+          PY
+          sha256sum TG_Publisher_1_13.exe > TG_Publisher_1_13.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TG-Publisher-Windows-1.13
+          path: |
+            TG_Publisher_1_13.exe
+            TG_Publisher_1_13.sha256
+          if-no-files-found: error
