@@ -1,4 +1,4 @@
-name: Test build TG Publisher 1.16
+name: Test build TG Publisher 1.17
 on:
   push:
     branches: [windows-scheduler]
@@ -99,11 +99,13 @@ jobs:
           root.destroy()
           print("Calendar, rollover, manual time and future-only validation passed.")
           PY
+      - name: Check interrupted queue recovery
+        run: PYTHONPATH=TelegramPublisher python tests/test_resume_queue.py
       - name: Build the Windows application
-        run: python windows-build/build.py --output TG_Publisher_1_16.exe --payload /tmp/tgp-payload.zip
+        run: python windows-build/build.py --output TG_Publisher_1_17.exe --payload /tmp/tgp-payload.zip
       - name: Verify the executable and bundled source
         run: |
-          file TG_Publisher_1_16.exe | grep -F 'x86-64'
+          file TG_Publisher_1_17.exe | grep -F 'x86-64'
           python - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile
@@ -112,11 +114,11 @@ jobs:
                   assert bundle.read('app/' + name) == (Path('TelegramPublisher') / name).read_bytes()
               assert not any('/data/' in name or name.endswith('.session') for name in bundle.namelist())
           PY
-          sha256sum TG_Publisher_1_16.exe > TG_Publisher_1_16.sha256
+          sha256sum TG_Publisher_1_17.exe > TG_Publisher_1_17.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: TG-Publisher-Windows-1.16
+          name: TG-Publisher-Windows-1.17
           path: |
-            TG_Publisher_1_16.exe
-            TG_Publisher_1_16.sha256
+            TG_Publisher_1_17.exe
+            TG_Publisher_1_17.sha256
           if-no-files-found: error

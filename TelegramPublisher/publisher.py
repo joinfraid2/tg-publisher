@@ -293,7 +293,7 @@ class Publisher:
         rights = (getattr(chat, "banned_rights", None), chat.default_banned_rights)
         return not any(getattr(rule, flag, False) for rule in rights for flag in flags)
 
-    async def publish(self, targets, body, files, interval, stop, repeat, outcomes=None, verified=()):
+    async def publish(self, targets, body, files, interval, stop, repeat, outcomes=None, verified=(), on_limit=None):
         if outcomes is None:
             outcomes = {}
         fingerprint, photos = prepare_post(body, files, self.log)
@@ -327,7 +327,10 @@ class Publisher:
                 self.log("{} · пропуск: {}".format(name, describe(error)))
                 continue
             except (errors.RPCError, OSError, asyncio.TimeoutError) as error:
-                if not isinstance(error, RATE_ERRORS):
+                if isinstance(error, RATE_ERRORS):
+                    if on_limit is not None:
+                        on_limit(error)
+                else:
                     outcomes[group_id] = "failed"
                 failed += 1
                 self.log("{} · очередь остановлена. {}".format(name, describe(error)))
@@ -355,6 +358,8 @@ class Publisher:
                     del history[key]
                 save_json(history_path, history)
                 if isinstance(error, RATE_ERRORS):
+                    if on_limit is not None:
+                        on_limit(error)
                     failed += 1
                     self.log("{} · очередь остановлена. {}".format(name, describe(error)))
                     break

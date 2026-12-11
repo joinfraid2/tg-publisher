@@ -57,4 +57,6 @@ def retry_groups(groups, outcomes, previous=()):
             statuses[key] = (name, status)
         elif status == "sent":
             statuses.pop(key, None)
+        elif status is None:
+            statuses.setdefault(key, (name, "pending"))
     return [[key, name, status] for key, (name, status) in statuses.items()]

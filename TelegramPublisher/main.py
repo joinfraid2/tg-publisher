@@ -518,7 +518,7 @@ class App(ctk.CTk):
         frame = self.panel(3, 0, 2)
         frame.grid_columnconfigure(0, weight=1)
         self.heading(frame, "Журнал публикаций")
-        self.retry_button = self.button(frame, 0, 1, "Повторить ошибки…", self.show_retry, width=155)
+        self.retry_button = self.button(frame, 0, 1, "Продолжить очередь…", self.show_retry, width=155)
         self.log = ctk.CTkTextbox(frame, height=100, fg_color=FIELD_BG, wrap="word",
                                   state="disabled", font=self.log_font)
         self.log.grid(row=1, column=0, columnspan=2, padx=9, pady=(3, 8), sticky="ew")
@@ -1651,15 +1651,20 @@ class App(ctk.CTk):
             messagebox.showerror("Повтор отправки", describe(error), parent=self)
             return
         if not batch:
-            messagebox.showinfo("Повтор отправки", "Сохранённых ошибок отправки пока нет.", parent=self)
+            messagebox.showinfo("Продолжение очереди", "Сохранённых групп для продолжения пока нет.", parent=self)
             return
-        dialog = self.popup("Повтор отправки по группам", "640x490")
+        resume_after = batch.get("resume_after", 0)
+        if resume_after > datetime.now().timestamp():
+            until = datetime.fromtimestamp(resume_after).strftime("%d.%m.%Y %H:%M:%S")
+            messagebox.showinfo("Ограничение Telegram", f"Продолжить можно после {until} по времени ПК.", parent=self)
+            return
+        dialog = self.popup("Продолжение очереди", "640x490")
         dialog.grid_rowconfigure(2, weight=1)
-        text = "Последняя публикация с ошибками"
+        text = "Оставшиеся группы"
         ctk.CTkLabel(dialog, text=text, font=self.heading_font).grid(row=0, column=0, padx=10, pady=8)
         ctk.CTkLabel(
-            dialog, text="Если доставка не подтверждена, открой группу в Telegram. "
-            "Отметь её только если убедился, что объявления там нет.",
+            dialog, text="Группы, до которых очередь ещё не дошла, уже отмечены. "
+            "Если доставка не подтверждена, проверь группу в Telegram перед повтором.",
             justify="left", wraplength=570, font=self.ui_font).grid(row=1, column=0, padx=10, pady=6)
         rows = ctk.CTkScrollableFrame(dialog, fg_color=FIELD_BG)
         rows.grid(row=2, column=0, padx=10, pady=4, sticky="nsew")
@@ -1667,14 +1672,15 @@ class App(ctk.CTk):
         available = dict(self.groups)
         choices = []
         for row, (key, name, status) in enumerate(batch["groups"]):
-            reason = "Доставка не подтверждена" if status == "uncertain" else "Ошибка отправки"
+            reason = {"uncertain": "Доставка не подтверждена", "failed": "Ошибка отправки",
+                      "pending": "Ожидает отправки"}[status]
             if key not in available:
                 reason = "Группа недоступна"
             option = ctk.CTkCheckBox(rows, text=f"{available.get(key, name)} · {reason}", font=self.ui_font)
             option.grid(row=row, column=0, padx=10, pady=6, sticky="w")
             if key not in available:
                 option.configure(state="disabled")
-            elif status == "failed":
+            elif status in ("failed", "pending"):
                 option.select()
             choices.append((key, name, status, option))
         result = []
@@ -1687,6 +1693,10 @@ class App(ctk.CTk):
             verified = {key for key, _, status, option in choices if option.get() and status == "uncertain"}
             if verified and not messagebox.askyesno(
                     "Проверка доставки", "Ты проверил выбранные группы и объявления там нет?", parent=dialog):
+                return
+            if batch.get("check_limit") and not messagebox.askyesno(
+                    "Ограничение Telegram", "Telegram остановил отправку без указания срока. "
+                    "Ты проверил, что ограничение снято?", parent=dialog):
                 return
             files = store.files(batch)
             if self.confirm(groups, batch["body"], files, batch["interval"],
@@ -1719,9 +1729,19 @@ class App(ctk.CTk):
             batch = dict(retry_batch)
         outcomes = {}
         keep = retry_batch is not None
+        batch.pop("resume_after", None)
+        batch.pop("check_limit", None)
+
+        def on_limit(error):
+            seconds = getattr(error, "seconds", 0)
+            if seconds > 0:
+                batch["resume_after"] = datetime.now().timestamp() + seconds
+            else:
+                batch["check_limit"] = True
+
         try:
             return await self.publisher.publish([key for key, _ in groups], body, files, interval, self.stop,
-                                                repeat, outcomes=outcomes, verified=verified)
+                                                repeat, outcomes=outcomes, verified=verified, on_limit=on_limit)
         finally:
             batch["groups"] = retry_groups(groups, outcomes, batch.get("groups", []))
             try:
