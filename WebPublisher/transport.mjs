@@ -1,0 +1,88 @@
+import { Api } from "teleproto";
+import { generateRandomLong } from "teleproto/Helpers.js";
+
+const sendOptions = { maxRetryCount: 0, timeout: 60000 };
+
+export function groupFolders(filters, groups) {
+  const raw = peer => peer.channelId != null ? `c${peer.channelId}` : `g${peer.chatId}`;
+  return filters.filter(filter => filter instanceof Api.DialogFilter || filter instanceof Api.DialogFilterChatlist)
+    .map(filter => {
+      const included = new Set([...filter.pinnedPeers, ...filter.includePeers].map(raw));
+      const excluded = new Set((filter.excludePeers ?? []).map(raw));
+      const ids = groups.filter(group => !excluded.has(group.raw) && (
+        included.has(group.raw) || (filter.groups &&
+          !(filter.excludeArchived && group.archived) && !(filter.excludeRead && !group.unread) &&
+          !(filter.excludeMuted && group.muted))
+      )).map(group => group.id);
+      return { id: String(filter.id), title: filter.title.text, ids: new Set(ids) };
+    });
+}
+
+export async function preparePhoto(file) {
+  if (file.size <= 800 * 1024) return file;
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+    const ratio = Math.min(1, 1920 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * ratio));
+    canvas.height = Math.max(1, Math.round(bitmap.height * ratio));
+    const context = canvas.getContext("2d", { alpha: false });
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const result = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", .86));
+    if (result && result.size < file.size) {
+      return new File([result], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+    }
+  } catch {
+    // The original remains usable when the browser cannot decode it for compression.
+  } finally {
+    bitmap?.close();
+  }
+  return file;
+}
+
+export async function sendPost(client, group, body, uploads, scheduleDate) {
+  const options = { peer: group.peer, scheduleDate };
+  if (group.supergroup) options.sendAs = new Api.InputPeerSelf();
+  const media = file => new Api.InputMediaUploadedPhoto({ file });
+  if (uploads.length < 2) {
+    const args = { ...options, message: body, randomId: generateRandomLong() };
+    return client.invoke(uploads.length
+      ? new Api.messages.SendMedia({ ...args, media: media(uploads[0]) })
+      : new Api.messages.SendMessage(args), undefined, sendOptions);
+  }
+  const items = [];
+  for (const file of uploads) {
+    const response = await client.invoke(new Api.messages.UploadMedia({ peer: group.peer, media: media(file) }),
+      undefined, sendOptions);
+    const photo = response.photo;
+    if (!(photo instanceof Api.Photo)) throw new Error("Telegram did not return an album photo");
+    items.push(new Api.InputSingleMedia({
+      media: new Api.InputMediaPhoto({
+        id: new Api.InputPhoto({ id: photo.id, accessHash: photo.accessHash, fileReference: photo.fileReference }),
+      }),
+      randomId: generateRandomLong(), message: items.length ? "" : body,
+    }));
+  }
+  if (scheduleDate && scheduleDate * 1000 <= Date.now() + 5000) {
+    throw Object.assign(new Error("Scheduled time expired"), { definitelyNotSent: true, errorMessage: "SCHEDULE_DATE_INVALID" });
+  }
+  return client.invoke(new Api.messages.SendMultiMedia({ ...options, multiMedia: items }), undefined, sendOptions);
+}
+
+export function scheduledIds(response) {
+  const updates = response?.updates ?? (response?.update ? [response.update] : []);
+  return updates.filter(update => update instanceof Api.UpdateNewScheduledMessage)
+    .map(update => update.message.id);
+}
+
+export function cancelScheduled(client, group, ids) {
+  return client.invoke(new Api.messages.DeleteScheduledMessages({ peer: group.peer, id: ids }), undefined, sendOptions);
+}
+
+export function rescheduleMessage(client, group, id, timestamp) {
+  return client.invoke(new Api.messages.EditMessage({ peer: group.peer, id, scheduleDate: Math.floor(timestamp / 1000) }),
+    undefined, sendOptions);
+}

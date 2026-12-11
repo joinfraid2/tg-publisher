@@ -41,3 +41,13 @@ test("stop while waiting for the foreground avoids sending", async () => {
   assert.deepEqual(await queue, { sent: 0, failed: false });
   assert.equal(options.ledger.size, 0);
 });
+
+test("a confirmed rejection keeps the group eligible for a later attempt", async () => {
+  const options = base();
+  options.rejected = () => true;
+  options.send = async () => { throw new Error("Telegram rejected the request"); };
+  assert.deepEqual(await runQueue(options), { sent: 0, failed: true });
+  assert.equal(options.ledger.size, 0);
+  options.send = async () => {};
+  assert.deepEqual(await runQueue(options), { sent: 2, failed: false });
+});

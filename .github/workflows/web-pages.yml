@@ -33,6 +33,7 @@ jobs:
         with:
           path: WebPublisher/dist
   deploy:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.repository.has_pages == true }}
     needs: build
     runs-on: ubuntu-24.04
     permissions:

@@ -21,7 +21,7 @@
 
     <section id="account" class="card" aria-labelledby="account-title">
       <h1 id="account-title">Вход в Telegram</h1>
-      <p>Подключи личный аккаунт, чтобы отправить объявление в тестовые группы.</p>
+      <p>Подключи личный аккаунт, чтобы отправить объявление в выбранные группы.</p>
       <form id="login" autocomplete="off">
         <div class="fields">
           <label>API ID<input id="api-id" inputmode="numeric" pattern="[0-9]+" required></label>
@@ -38,26 +38,32 @@
     <section id="workspace" hidden aria-label="Публикация">
       <div class="columns">
         <section class="card" aria-labelledby="draft-title">
-          <h2 id="draft-title">Объявление</h2>
+          <div class="row spread"><h2 id="draft-title">Объявление</h2><button id="open-templates">Шаблоны</button></div>
           <label>Текст<textarea id="body" rows="6" placeholder="Напиши текст объявления"></textarea></label>
           <label for="photo" class="file-label">Прикрепить фото</label>
-          <input id="photo" type="file" accept="image/jpeg,image/png">
-          <p class="hint">Одно фото JPEG или PNG, до 10 МБ.</p>
-          <figure id="photo-preview" hidden><img id="photo-image" alt="Прикреплённое фото"><figcaption id="photo-name"></figcaption>
-            <button id="remove-photo" type="button">Убрать фото</button></figure>
+          <input id="photo" type="file" accept="image/jpeg,image/png" multiple>
+          <p class="hint">До 10 фото JPEG или PNG, до 10 МБ каждое.</p>
+          <div id="photo-list" class="photos"></div>
         </section>
         <section class="card" aria-labelledby="targets-title">
-          <div class="row spread"><h2 id="targets-title">Группы</h2><button id="reload">Обновить</button></div>
+          <div class="row spread"><h2 id="targets-title">Группы</h2><div class="row"><button id="open-sets">Наборы</button><button id="reload">Обновить</button></div></div>
+          <label>Папка Telegram<select id="folders"><option value="">Все группы</option></select></label>
           <label>Найти группу<input id="search" type="search" placeholder="Название группы"></label>
-          <p id="selection-count" class="hint" aria-live="polite">Выбрано 0 из 2</p>
+          <p id="selection-count" class="hint" aria-live="polite">Выбрано 0</p>
           <div id="groups" class="list"></div>
         </section>
       </div>
       <section class="card" aria-labelledby="queue-title">
         <div class="row spread"><h2 id="queue-title">Отправка</h2>
           <label class="interval">Пауза между группами, сек.<input id="interval" type="number" min="1" max="86400" value="60"></label></div>
-        <p class="hint">Оставь страницу открытой до завершения отправки.</p>
-        <div class="row"><button id="review" class="primary">Проверить и отправить</button><button id="stop" disabled>Остановить</button></div>
+        <label>Режим<select id="publish-mode"><option value="now">Отправить сейчас</option><option value="schedule">По расписанию Telegram</option></select></label>
+        <div id="schedule-fields" hidden><label>Дата и время<input id="schedule-date" type="datetime-local"></label>
+          <p id="schedule-note" class="hint" aria-live="polite"></p></div>
+        <label class="group"><input id="repeat" type="checkbox">Разрешить повторную публикацию</label>
+        <p class="hint">Оставь вкладку открытой, пока очередь отправляется или передаётся Telegram.</p>
+        <div class="row"><button id="review" class="primary">Проверить и отправить</button><button id="stop" disabled>Остановить</button>
+          <button id="resume" hidden>Продолжить очередь</button><button id="open-schedule">Отложенные</button></div>
+        <p id="storage-note" class="hint" hidden>Браузер ограничил хранение данных. Шаблоны, наборы и журнал доступны только в этой вкладке.</p>
         <ol id="journal" class="journal" aria-live="polite"></ol>
       </section>
     </section>
@@ -71,12 +77,21 @@
       <div class="row"><button class="primary" type="submit">Продолжить</button><button id="cancel-login" type="button">Отмена</button></div>
     </form>
   </dialog>
+  <dialog id="saved-dialog">
+    <form method="dialog"><div class="row spread"><h2 id="saved-title"></h2><button value="close">Закрыть</button></div></form>
+    <label id="saved-name-label">Название<input id="saved-name" maxlength="80"></label>
+    <div class="row"><button id="save-current" class="primary">Сохранить текущий</button><button id="new-template">Новый черновик</button></div>
+    <p id="saved-note" class="hint" aria-live="polite"></p>
+    <div id="reschedule-fields" hidden><label>Новое время<input id="reschedule-date" type="datetime-local"></label>
+      <button id="reschedule-save" type="button">Сохранить время</button></div>
+    <div id="saved-list" class="list"></div>
+  </dialog>
   <dialog id="confirm">
     <form method="dialog">
       <h2>Подтверди публикацию</h2>
       <p id="summary"></p><ol id="target-summary"></ol>
       <blockquote id="body-summary"></blockquote>
-      <img id="confirm-image" alt="Фото перед отправкой" hidden>
+      <div id="confirm-photos" class="photos"></div>
       <div class="row"><button class="primary" value="send">Отправить от моего имени</button><button value="cancel">Отмена</button></div>
     </form>
   </dialog>

@@ -1,27 +1,40 @@
-export async function runQueue({ groups, identity, ledger, send, pause, beforeSend, notify, signal }) {
+export async function runQueue({ groups, identity, ledger, send, pause, beforeSend, notify, signal, record = () => {}, repeat = false, rejected = () => false }) {
   let sent = 0;
   for (const group of groups) {
     if (signal.aborted) break;
-    const key = `${identity}:${group.id}`;
+    const key = `${identity}:${group.id}${group.when ? `:${group.when}` : ""}`;
     const previous = ledger.get(key);
-    if (previous) {
-      notify(group, previous === "sent" ? "already" : "uncertain");
+    if (previous && !(repeat && previous === "sent")) {
+      await notify(group, previous === "sent" ? "already" : "uncertain");
       continue;
     }
     if (sent > 0) await pause(signal);
     if (signal.aborted) break;
-    await beforeSend(signal);
+    await beforeSend(signal, group);
     if (signal.aborted) break;
     ledger.set(key, "uncertain");
+    await record(group, "uncertain");
+    if (signal.aborted) {
+      if (previous) ledger.set(key, previous);
+      else ledger.delete(key);
+      await record(group, "pending");
+      break;
+    }
     try {
       await send(group);
     } catch (error) {
-      notify(group, "failed", error);
+      if (rejected(error)) {
+        if (previous) ledger.set(key, previous);
+        else ledger.delete(key);
+        await record(group, "pending");
+      }
+      await notify(group, "failed", error);
       return { sent, failed: true };
     }
     ledger.set(key, "sent");
     sent += 1;
-    notify(group, "sent");
+    await record(group, "sent");
+    await notify(group, "sent");
   }
   return { sent, failed: false };
 }

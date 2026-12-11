@@ -1,7 +1,8 @@
 import { Api, TelegramClient, WebSocketTransport } from "teleproto";
-import { generateRandomLong } from "teleproto/Helpers.js";
 import { StringSession } from "teleproto/sessions/index.js";
 import { runQueue, waitForEvent, waitSeconds } from "./queue.mjs";
+import { accountStorage, openStorage, orderedNames, remainingGroups, safeName, scheduledTimes } from "./storage.mjs";
+import { cancelScheduled, groupFolders, preparePhoto, rescheduleMessage, scheduledIds, sendPost } from "./transport.mjs";
 
 const $ = id => document.getElementById(id);
 const login = $("login");
@@ -10,11 +11,21 @@ const credential = $("credential");
 const confirmation = $("confirm");
 const selected = new Set();
 const ledger = new Map();
+let storage;
+let journalEntries = [];
+let savedTemplates = {};
+let savedSets = {};
+let stagedSchedules = [];
+let retryBatch;
+let resumingBatch;
+let availableFolders = [];
+let studioMode;
+let studioBusy = false;
 let client;
 let account;
 let groups = [];
-let photo;
-let photoUrl;
+let photos = [];
+let photoUrls = [];
 let active;
 let loginCancelled = false;
 let nextSendAt = 0;
@@ -43,15 +54,59 @@ function errorText(error) {
     SEND_AS_PEER_INVALID: "Telegram не разрешил публикацию от твоего имени в этой группе.",
     USER_BANNED_IN_CHANNEL: "Доступ к отправке в эту группу ограничен.",
     PEER_FLOOD: "Telegram ограничил отправку для аккаунта.",
+    SCHEDULE_DATE_INVALID: "Выбранное время уже прошло или Telegram отклонил дату.",
+    SCHEDULE_TOO_MUCH: "В этой группе заполнена очередь отложенных сообщений.",
+    SCHEDULE_BOT_NOT_ALLOWED: "Telegram отклонил постановку в расписание.",
+    CHAT_SEND_PHOTOS_FORBIDDEN: "В этой группе нельзя отправлять фотографии.",
   };
   return Object.hasOwn(messages, code) ? messages[code] : "Telegram не завершил запрос. Проверь соединение и попробуй снова.";
 }
 
-function journal(message, error = false) {
-  const line = document.createElement("li");
-  line.textContent = message;
-  if (error) line.className = "error";
-  $("journal").append(line);
+async function saveLocal(kind, data) {
+  try {
+    await storage?.put(kind, data);
+  } catch {
+    $("storage-note").hidden = false;
+    return false;
+  }
+  return Boolean(storage);
+}
+
+function drawJournal() {
+  $("journal").replaceChildren(...journalEntries.map(entry => {
+    const row = document.createElement("li");
+    row.textContent = `${new Date(entry.date).toLocaleString("ru")} · ${entry.message}`;
+    if (entry.error) row.className = "error";
+    return row;
+  }));
+}
+
+async function journal(message, error = false) {
+  journalEntries.unshift({ date: Date.now(), message, error });
+  journalEntries = journalEntries.slice(0, 100);
+  drawJournal();
+  await saveLocal("journal", journalEntries);
+}
+
+async function loadLocal() {
+  storage = undefined;
+  try {
+    storage = accountStorage(await openStorage(), String(account.id));
+    const [templates, sets, entries, retry, schedules, receipts] = await Promise.all(
+      ["templates", "sets", "journal", "retry", "schedules", "ledger"].map(kind => storage.get(kind)));
+    savedTemplates = templates ?? {};
+    savedSets = sets ?? {};
+    journalEntries = entries ?? [];
+    retryBatch = retry;
+    stagedSchedules = schedules ?? [];
+    for (const [key, state] of receipts ?? []) ledger.set(key, state);
+    $("storage-note").hidden = true;
+  } catch {
+    storage = undefined;
+    $("storage-note").hidden = false;
+  }
+  drawJournal();
+  $("resume").hidden = !retryBatch?.groups.length;
 }
 
 function askCredential(password, viaApp) {
@@ -123,6 +178,7 @@ async function signIn(event) {
     $("connected").hidden = false;
     $("workspace").hidden = false;
     $("account-name").textContent = [account.firstName, account.lastName].filter(Boolean).join(" ") || "Личный аккаунт";
+    await loadLocal();
     await loadGroups();
   } catch (error) {
     await attempt.disconnect().catch(() => {});
@@ -144,11 +200,19 @@ async function loadGroups() {
       list.push({
         id: String(dialog.id), title: dialog.title || "Группа без названия",
         peer: dialog.inputEntity, supergroup: Boolean(entity.megagroup),
+        raw: `${entity.megagroup ? "c" : "g"}${entity.id}`,
+        archived: Boolean(dialog.archived), unread: Boolean(dialog.unreadCount || dialog.dialog?.unreadMark),
+        muted: (dialog.dialog?.notifySettings?.muteUntil ?? 0) > Date.now() / 1000,
       });
     }
+    const dialogFilters = await current.invoke(new Api.messages.GetDialogFilters(), undefined, { timeout: 12000 })
+      .then(response => response.filters ?? []).catch(() => []);
     if (client !== current) return;
     groups = list.sort((a, b) => a.title.localeCompare(b.title, "ru"));
     for (const id of selected) if (!groups.some(group => group.id === id)) selected.delete(id);
+    availableFolders = groupFolders(dialogFilters, groups);
+    $("folders").replaceChildren(new Option("Все группы", ""), ...availableFolders.map(
+      folder => new Option(folder.title, folder.id)));
     renderGroups();
     status(`Групп загружено: ${groups.length}.`);
   } catch (error) {
@@ -161,17 +225,18 @@ async function loadGroups() {
 function renderGroups() {
   const container = $("groups");
   const query = $("search").value.trim().toLocaleLowerCase("ru");
+  const folder = availableFolders.find(item => item.id === $("folders").value);
   container.replaceChildren();
   for (const group of groups) {
-    if (!group.title.toLocaleLowerCase("ru").includes(query)) continue;
+    if (folder && !folder.ids.has(group.id) || !group.title.toLocaleLowerCase("ru").includes(query)) continue;
     const label = document.createElement("label");
     label.className = "group";
     const input = document.createElement("input");
     input.type = "checkbox";
     input.checked = selected.has(group.id);
-    input.disabled = Boolean(active) || (!input.checked && selected.size >= 2);
+    input.disabled = Boolean(active);
     input.addEventListener("change", () => {
-      if (input.checked && selected.size < 2) selected.add(group.id);
+      if (input.checked) selected.add(group.id);
       else selected.delete(group.id);
       renderGroups();
       for (const candidate of container.querySelectorAll("input")) {
@@ -183,50 +248,107 @@ function renderGroups() {
     container.append(label);
   }
   if (!container.children.length) container.textContent = groups.length ? "Нет совпадений." : "Доступных групп пока нет.";
-  $("selection-count").textContent = `Выбрано ${selected.size} из 2`;
+  $("selection-count").textContent = `Выбрано ${selected.size}`;
   $("review").disabled = Boolean(active) || selected.size === 0;
 }
 
-function updatePhoto(file) {
-  if (photoUrl) URL.revokeObjectURL(photoUrl);
-  photoUrl = undefined;
-  photo = file;
-  if (file) {
-    photoUrl = URL.createObjectURL(file);
-    $("photo-image").src = photoUrl;
-    $("photo-name").textContent = file.name;
-  } else {
-    $("photo-image").removeAttribute("src");
-    $("photo").value = "";
-  }
-  $("photo-preview").hidden = !file;
+function clearPhotoUrls() {
+  for (const url of photoUrls) URL.revokeObjectURL(url);
+  photoUrls = [];
 }
 
-function askToSend(targets, body, interval) {
+function makeButton(text, action, disabled = false) {
+  const button = document.createElement("button");
+  button.textContent = text;
+  button.type = "button";
+  button.disabled = disabled;
+  button.addEventListener("click", action);
+  return button;
+}
+
+function showPhotos(target, edit = false) {
+  target.replaceChildren(...photos.map((file, index) => {
+    const figure = document.createElement("figure");
+    const preview = document.createElement("img");
+    preview.src = photoUrls[index];
+    preview.alt = `Фото ${index + 1}: ${file.name}`;
+    const caption = document.createElement("figcaption");
+    caption.textContent = `${index + 1}. ${file.name}`;
+    figure.append(preview, caption);
+    if (edit) {
+      const controls = document.createElement("div");
+      controls.className = "row";
+      for (const [step, buttonText, disabled] of [[-1, "←", index === 0], [1, "→", index === photos.length - 1]]) {
+        const button = makeButton(buttonText, () => {
+          const ordered = [...photos];
+          [ordered[index], ordered[index + step]] = [ordered[index + step], ordered[index]];
+          updatePhotos(ordered);
+        }, disabled || Boolean(active));
+        button.setAttribute("aria-label", step < 0 ? "Переместить раньше" : "Переместить позже");
+        controls.append(button);
+      }
+      const remove = makeButton("×", () => updatePhotos(photos.filter((_, i) => i !== index)), Boolean(active));
+      remove.setAttribute("aria-label", "Убрать фото");
+      controls.append(remove);
+      figure.append(controls);
+    }
+    return figure;
+  }));
+}
+
+function updatePhotos(files = []) {
+  clearPhotoUrls();
+  photos = [...files];
+  photoUrls = photos.map(file => URL.createObjectURL(file));
+  $("photo").value = "";
+  showPhotos($("photo-list"), true);
+}
+
+function askToSend(targets, body, interval, times) {
   $("summary").textContent = `${$("account-name").textContent} · пауза ${interval} сек.`;
   const list = $("target-summary");
-  list.replaceChildren(...targets.map(group => {
+  list.replaceChildren(...targets.map((group, index) => {
     const item = document.createElement("li");
-    item.textContent = group.title;
+    item.textContent = times ? `${group.title} · ${new Date(times[index]).toLocaleString("ru")}` : group.title;
     return item;
   }));
-  $("body-summary").textContent = body || "Только фотография";
-  $("confirm-image").hidden = !photoUrl;
-  if (photoUrl) $("confirm-image").src = photoUrl;
-  else $("confirm-image").removeAttribute("src");
+  $("body-summary").textContent = body || "Только фотографии";
+  showPhotos($("confirm-photos"));
   confirmation.returnValue = "";
   const answer = new Promise(resolve => confirmation.addEventListener("close", () => {
     resolve(confirmation.returnValue === "send");
-    $("confirm-image").removeAttribute("src");
+    $("confirm-photos").replaceChildren();
   }, { once: true }));
   confirmation.showModal();
   return answer;
 }
 
-async function messageIdentity(body, file) {
-  const photoHash = file ? new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())).join(".") : "";
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(
-    JSON.stringify([String(account.id), body, photoHash])))).join(".");
+async function messageIdentity(body, files) {
+  const hashes = await Promise.all(files.map(async file =>
+    Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()))).join(".")));
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(
+    JSON.stringify([String(account.id), body, hashes]))))).join(".");
+}
+
+function localDateInput(timestamp) {
+  return new Date(timestamp - new Date(timestamp).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function scheduleLabel() {
+  const date = new Date($("schedule-date").value);
+  $("schedule-fields").hidden = $("publish-mode").value !== "schedule";
+  $("schedule-note").textContent = Number.isFinite(date.getTime())
+    ? `${date.toLocaleString("ru", { weekday: "long", year: "numeric", month: "long", day: "numeric",
+      hour: "2-digit", minute: "2-digit" })} · местное время устройства`
+    : "Выбери дату и местное время первой публикации.";
+}
+
+function setBusy(enabled) {
+  for (const id of ["logout", "reload", "body", "photo", "interval", "publish-mode", "schedule-date",
+    "open-templates", "open-sets", "resume", "open-schedule", "repeat"]) $(id).disabled = enabled;
+  $("stop").disabled = !enabled;
+  showPhotos($("photo-list"), true);
+  renderGroups();
 }
 
 async function publish() {
@@ -235,81 +357,319 @@ async function publish() {
     status(`Telegram просит подождать ${Math.ceil((nextSendAt - Date.now()) / 1000)} сек.`, true);
     return;
   }
-  const targets = groups.filter(group => selected.has(group.id));
+  const groupsToSend = groups.filter(group => selected.has(group.id));
   const body = $("body").value.trim();
-  const file = photo;
+  const files = [...photos];
   const interval = $("interval").valueAsNumber;
-  if (!targets.length || targets.length > 2 || (!body && !file) ||
-      body.length > (file ? 1024 : 4096) || !Number.isInteger(interval) || interval < 1 || interval > 86400) {
+  const first = $("publish-mode").value === "schedule" ? new Date($("schedule-date").value).getTime() : null;
+  const repeat = $("repeat").checked;
+  if (!groupsToSend.length || (!body && !files.length) || body.length > (files.length ? 1024 : 4096)
+      || !Number.isInteger(interval) || interval < 1 || interval > 86400) {
     status("Проверь группы, объявление и интервал. Лимит — 1024 символа с фото или 4096 без фото.", true);
     return;
   }
-  if (!await askToSend(targets, body, interval)) return;
+  let times;
+  if (first !== null) {
+    try {
+      times = scheduledTimes(first, interval, groupsToSend.length);
+    } catch (error) {
+      status(error.message, true);
+      return;
+    }
+  }
+  if (!await askToSend(groupsToSend, body, interval, times)) return;
+
+  const prior = new Set(retryBatch?.groups.filter(group => group.outcome !== "uncertain").map(group => group.id));
+  const restored = retryBatch && resumingBatch === retryBatch && retryBatch.body === body &&
+    groupsToSend.every(group => prior.has(group.id)) &&
+    files.length === retryBatch.files.length && files.every((file, i) => file === retryBatch.files[i]);
+  if (retryBatch?.groups.length && !restored && !window.confirm(
+    "В журнале есть незавершённая очередь. Заменить её новым объявлением?")) return;
+
   const signalController = new AbortController();
   active = signalController;
-  const signal = signalController.signal;
-  $("stop").disabled = false;
-  for (const id of ["logout", "reload", "body", "photo", "interval", "remove-photo"]) $(id).disabled = true;
-  renderGroups();
+  const { signal } = signalController;
+  setBusy(true);
+  const targets = groupsToSend.map((group, index) => ({ ...group, when: times?.[index] }));
+  const pending = restored ? [...retryBatch.groups] : targets.map(group => ({ id: group.id, title: group.title }));
+  resumingBatch = undefined;
+  const outcomes = new Map();
+  retryBatch = { groups: pending, body, files, interval, first };
+  const persistQueue = async () => {
+    retryBatch.groups = remainingGroups(pending, outcomes);
+    $("resume").hidden = !retryBatch.groups.length;
+    await saveLocal("retry", retryBatch);
+  };
+  await persistQueue();
   try {
-    const identity = await messageIdentity(body, file);
-    let upload;
-    if (file && targets.some(group => !ledger.has(`${identity}:${group.id}`)) && !signal.aborted) {
-      status("Загружаю фото в Telegram…");
-      upload = await client.uploadFile({ file, workers: 1 });
-    }
-    status("Отправляю объявление…");
+    const identity = await messageIdentity(body, files);
+    let uploads;
     const result = await runQueue({
-      groups: targets, identity, ledger, signal,
+      groups: targets, identity, ledger, signal, repeat,
+      rejected: error => error.definitelyNotSent || /^(FLOOD_WAIT|SLOWMODE_WAIT|PEER_FLOOD|CHAT_WRITE_FORBIDDEN|CHAT_SEND_[A-Z_]+_FORBIDDEN|SCHEDULE_DATE_INVALID|SCHEDULE_TOO_MUCH|SEND_AS_PEER_INVALID)(?:_\d+)?$/.test(error.errorMessage ?? ""),
       pause: sig => {
+        if (times) return Promise.resolve();
         status(`Пауза между отправками: ${interval} сек.`);
         return waitSeconds(interval, sig);
       },
-      beforeSend: sig => waitForEvent(document, "visibilitychange", () => !document.hidden, sig),
-      send: group => {
-        status(`Отправляю в «${group.title}»…`);
-        const params = { peer: group.peer, message: body, randomId: generateRandomLong() };
-        if (group.supergroup) params.sendAs = new Api.InputPeerSelf();
-        const request = upload
-          ? new Api.messages.SendMedia({ ...params, media: new Api.InputMediaUploadedPhoto({ file: upload }) })
-          : new Api.messages.SendMessage(params);
-        return client.invoke(request, undefined, { maxRetryCount: 0, timeout: 60000 });
+      beforeSend: async (sig, group) => {
+        await waitForEvent(document, "visibilitychange", () => !document.hidden, sig);
+        if (sig.aborted) return;
+        if (!uploads) {
+          uploads = [];
+          for (const file of files) {
+            if (sig.aborted) return;
+            status(`Загружаю фото ${uploads.length + 1} из ${files.length}…`);
+            uploads.push(await client.uploadFile({ file: await preparePhoto(file), workers: 1 }));
+          }
+        }
+        if (group.when && group.when <= Date.now() + 5000) {
+          throw new Error("Время отложенного сообщения уже наступило. Выбери новое время и продолжи очередь.");
+        }
       },
-      notify: (group, outcome, error) => {
+      record: async (group, outcome) => {
+        outcomes.set(group.id, outcome);
+        await saveLocal("ledger", [...ledger]);
+        await persistQueue();
+      },
+      send: async group => {
+        status(`Отправляю в «${group.title}»…`);
+        const response = await sendPost(client, group, body, uploads,
+          group.when ? Math.floor(group.when / 1000) : undefined);
+        if (group.when) {
+          stagedSchedules.unshift({ group: { id: group.id, title: group.title }, date: group.when,
+            ids: scheduledIds(response) });
+          await saveLocal("schedules", stagedSchedules);
+        }
+      },
+      notify: async (group, outcome, error) => {
+        if (outcome === "already") outcomes.set(group.id, "sent");
+        if (outcome === "uncertain") outcomes.set(group.id, "uncertain");
         const messages = {
-          already: "объявление уже отправлено из этой вкладки",
+          already: "уже отправлено",
           uncertain: "доставка не подтверждена, проверь группу в Telegram",
-          sent: "опубликовано",
+          sent: times ? "принято планировщиком Telegram" : "опубликовано",
         };
-        journal(`${group.title} · ${messages[outcome] ?? `Проверь доставку. ${errorText(error)}`}`,
+        await journal(`${group.title} · ${messages[outcome] ?? `Проверь доставку. ${errorText(error)}`}`,
           outcome === "failed" || outcome === "uncertain");
       },
     });
-    status(`${result.failed || signal.aborted ? "Очередь остановлена" : "Очередь завершена"}. Отправлено: ${result.sent}.`, result.failed);
+    const final = result.failed || signal.aborted ? "Очередь остановлена" : "Очередь завершена";
+    status(`${final}. ${times ? "Запланировано" : "Отправлено"}: ${result.sent}.`, result.failed);
   } catch (error) {
-    status(errorText(error), true);
+    status(error?.message?.startsWith("Время отложенного") ? error.message : errorText(error), true);
   } finally {
+    await persistQueue();
     active = undefined;
-    $("stop").disabled = true;
-    for (const id of ["logout", "reload", "body", "photo", "interval", "remove-photo"]) $(id).disabled = false;
-    renderGroups();
+    $("repeat").checked = false;
+    setBusy(false);
   }
+}
+
+function restoreQueue() {
+  if (!retryBatch || active) return;
+  const pending = retryBatch.groups.filter(group => group.outcome !== "uncertain");
+  if (!pending.length) {
+    status("Проверь неподтверждённые отправки в самих группах Telegram.", true);
+    return;
+  }
+  if (($("body").value.trim() || photos.length) && !window.confirm("Открыть сохранённую очередь вместо черновика?")) return;
+  resumingBatch = retryBatch;
+  $("body").value = retryBatch.body;
+  updatePhotos(retryBatch.files);
+  $("interval").value = String(retryBatch.interval);
+  $("publish-mode").value = retryBatch.first === null ? "now" : "schedule";
+  $("schedule-date").value = retryBatch.first > Date.now() ? localDateInput(retryBatch.first) : "";
+  selected.clear();
+  for (const group of pending) if (groups.some(item => item.id === group.id)) selected.add(group.id);
+  scheduleLabel();
+  renderGroups();
+  status(`Очередь восстановлена. Доступно групп: ${selected.size} из ${pending.length}. Проверь объявление перед отправкой.`);
+}
+
+function openSaved(mode) {
+  studioMode = mode;
+  $("saved-title").textContent = { templates: "Шаблоны", sets: "Наборы групп", schedules: "Отложенные публикации" }[mode];
+  $("saved-name-label").hidden = mode === "schedules";
+  $("reschedule-fields").hidden = true;
+  $("save-current").hidden = mode === "schedules";
+  $("new-template").hidden = mode !== "templates";
+  $("saved-name").value = "";
+  $("saved-note").textContent = ({
+    templates: "Сохрани текст и фото под своим названием.",
+    sets: "Отметь группы на главном экране и сохрани этот выбор как набор.",
+    schedules: "Ранее принятые Telegram задания для этого аккаунта. Время показано по часам устройства.",
+  })[mode];
+  renderSaved();
+  $("saved-dialog").showModal();
+}
+
+function templateFiles(items) {
+  return items.map(item => new File([item.data], item.name, { type: item.data.type }));
+}
+
+function clearDraft() {
+  if (($("body").value.trim() || photos.length) && !window.confirm("Очистить текст и фотографии черновика?")) return;
+  $("body").value = "";
+  updatePhotos();
+  $("saved-dialog").close();
+  $("body").focus();
+}
+
+function applySaved(name) {
+  if (studioMode === "templates") {
+    if (($("body").value.trim() || photos.length) && !window.confirm("Заменить текущий черновик шаблоном?")) return;
+    $("body").value = savedTemplates[name].body;
+    updatePhotos(templateFiles(savedTemplates[name].photos));
+  } else {
+    selected.clear();
+    const ids = new Set(savedSets[name]);
+    for (const group of groups) if (ids.has(group.id)) selected.add(group.id);
+    renderGroups();
+    status(`Выбрано доступных групп из набора: ${selected.size} из ${ids.size}.`);
+  }
+  $("saved-dialog").close();
+}
+
+async function saveCurrent(copySource) {
+  if (studioBusy) return;
+  const name = safeName($("saved-name").value);
+  const templates = studioMode === "templates";
+  const mode = studioMode;
+  const items = templates ? savedTemplates : savedSets;
+  const existing = Object.keys(items).find(key => key.toLocaleLowerCase("ru") === name.toLocaleLowerCase("ru"));
+  if (!name) {
+    $("saved-note").textContent = "Введи название от 1 до 80 символов.";
+    return;
+  }
+  if (copySource && existing) {
+    $("saved-note").textContent = "Для копии введи новое название.";
+    return;
+  }
+  const body = $("body").value.trim();
+  if (templates && !copySource && !body && !photos.length || !templates && !selected.size) {
+    $("saved-note").textContent = templates ? "Добавь текст или фото." : "Выбери хотя бы одну группу.";
+    return;
+  }
+  if (existing && !window.confirm(`Заменить «${existing}»?`)) return;
+  if (existing) delete items[existing];
+  items[name] = templates ? copySource ? items[copySource] :
+    { body, photos: photos.map(file => ({ name: file.name, data: file })) } : [...selected];
+  studioBusy = true;
+  const saved = await saveLocal(mode, items);
+  studioBusy = false;
+  $("saved-note").textContent = saved ? `Сохранено: ${name}.` : "Сохранено до закрытия вкладки.";
+  renderSaved();
+}
+
+function renderSaved() {
+  const list = $("saved-list");
+  list.replaceChildren();
+  if (studioMode === "schedules") {
+    for (const entry of stagedSchedules) {
+      const row = document.createElement("div");
+      row.className = "saved-item";
+      const future = entry.date > Date.now();
+      row.textContent = `${entry.group.title} · ${new Date(entry.date).toLocaleString("ru")} · ${entry.cancelled
+        ? "Отменено" : future ? "Запланировано" : "Время отправки прошло"}`;
+      const group = groups.find(candidate => candidate.id === entry.group.id);
+      if (future && !entry.cancelled && group && entry.ids.length) {
+        if (entry.ids.length === 1) row.append(" ", makeButton("Изменить время", () => {
+          const field = $("reschedule-date");
+          field.value = localDateInput(entry.date);
+          $("reschedule-fields").hidden = false;
+          $("reschedule-save").onclick = async () => {
+            const button = $("reschedule-save");
+            button.disabled = true;
+            const date = new Date(field.value).getTime();
+            try {
+              scheduledTimes(date, 1, 1);
+              if (entry.cancelled || entry.date <= Date.now()) throw new Error("Задание больше не ожидает отправки.");
+              await rescheduleMessage(client, group, entry.ids[0], date);
+              entry.date = date;
+              await saveLocal("schedules", stagedSchedules);
+              $("reschedule-fields").hidden = true;
+              renderSaved();
+            } catch (error) {
+              $("saved-note").textContent = error.errorMessage ? errorText(error) : error.message;
+            } finally {
+              button.disabled = false;
+            }
+          };
+        }));
+        row.append(" ", makeButton("Отменить в Telegram", async event => {
+          if (!window.confirm("Убрать отложенные сообщения из этой группы?")) return;
+          event.currentTarget.disabled = true;
+          try {
+            await cancelScheduled(client, group, entry.ids);
+            entry.cancelled = true;
+            await saveLocal("schedules", stagedSchedules);
+            renderSaved();
+          } catch (error) {
+            $("saved-note").textContent = errorText(error);
+            renderSaved();
+          }
+        }));
+      }
+      list.append(row);
+    }
+  } else {
+    const mode = studioMode;
+    const items = mode === "templates" ? savedTemplates : savedSets;
+    for (const name of orderedNames(items)) {
+      const row = document.createElement("div");
+      row.className = "saved-item";
+      row.textContent = mode === "templates" ? `${name} · фото: ${items[name].photos.length}`
+        : `${name} · групп: ${items[name].length}`;
+      const buttons = document.createElement("div");
+      buttons.className = "row";
+      buttons.append(makeButton("Открыть", () => applySaved(name)));
+      if (mode === "templates") buttons.append(makeButton("Копия", () => {
+        const value = window.prompt("Название копии", `${name.slice(0, 70)} — копия`);
+        if (value !== null) {
+          $("saved-name").value = value;
+          void saveCurrent(name);
+        }
+      }));
+      buttons.append(makeButton("Удалить", async () => {
+        if (studioBusy || !window.confirm(`Удалить «${name}»?`)) return;
+        delete items[name];
+        studioBusy = true;
+        await saveLocal(mode, items);
+        studioBusy = false;
+        renderSaved();
+      }));
+      row.append(buttons);
+      list.append(row);
+    }
+  }
+  if (!list.children.length) list.textContent = "Список пока пуст.";
 }
 
 login.addEventListener("submit", signIn);
 $("search").addEventListener("input", renderGroups);
+$("folders").addEventListener("change", renderGroups);
+$("publish-mode").addEventListener("change", scheduleLabel);
+$("schedule-date").addEventListener("input", scheduleLabel);
+$("open-templates").addEventListener("click", () => openSaved("templates"));
+$("open-sets").addEventListener("click", () => openSaved("sets"));
+$("open-schedule").addEventListener("click", () => openSaved("schedules"));
+$("save-current").addEventListener("click", () => saveCurrent());
+$("new-template").addEventListener("click", clearDraft);
+$("resume").addEventListener("click", restoreQueue);
 $("reload").addEventListener("click", loadGroups);
 $("review").addEventListener("click", publish);
 $("stop").addEventListener("click", () => active?.abort());
-$("remove-photo").addEventListener("click", () => updatePhoto());
 $("photo").addEventListener("change", () => {
-  const file = $("photo").files[0];
-  if (!file || !["image/jpeg", "image/png"].includes(file.type) || file.size === 0 || file.size > 10 * 1024 * 1024) {
-    updatePhoto();
-    if (file) status("Выбери фото JPEG или PNG размером до 10 МБ.", true);
+  const files = Array.from($("photo").files);
+  const valid = file => ["image/jpeg", "image/png"].includes(file.type) && file.size > 0 &&
+    file.size <= 10 * 1024 * 1024;
+  if (!files.every(valid) || files.length + photos.length > 10) {
+    $("photo").value = "";
+    status("Добавь до 10 фото JPEG или PNG по 10 МБ каждое.", true);
     return;
   }
-  updatePhoto(file);
+  updatePhotos([...photos, ...files]);
 });
 $("logout").addEventListener("click", async () => {
   $("logout").disabled = true;
@@ -324,7 +684,16 @@ $("logout").addEventListener("click", async () => {
     nextSendAt = 0;
     $("body").value = "";
     $("journal").replaceChildren();
-    updatePhoto();
+    updatePhotos();
+    storage = undefined;
+    retryBatch = undefined;
+    resumingBatch = undefined;
+    journalEntries = [];
+    savedTemplates = {};
+    savedSets = {};
+    stagedSchedules = [];
+    availableFolders = [];
+    $("resume").hidden = true;
     $("connected").hidden = true;
     $("workspace").hidden = true;
     login.hidden = false;

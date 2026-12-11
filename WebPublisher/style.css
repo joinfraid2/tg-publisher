@@ -48,3 +48,15 @@ blockquote { margin-left: 0; padding-left: 12px; border-left: 2px solid var(--gr
 .journal { margin: 8px 0 0; padding-left: 23px; color: var(--muted); }
 .journal:empty { display: none; }
 @media (max-width: 700px) { .columns { grid-template-columns: 1fr; } }
+select { display: block; width: 100%; margin-top: 4px; font: inherit; color: var(--ink); background: #101813; border: 1px solid #485b4e; border-radius: 8px; padding: 9px 11px; min-height: 42px; }
+.photos { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 5px; }
+.photos:empty { display: none; }
+.photos figure { flex: 0 0 128px; margin: 4px 0; }
+.photos img { width: 128px; height: 91px; object-fit: contain; background: #101813; }
+.photos figcaption { color: var(--muted); font-size: .83rem; }
+.photos button { padding: 3px 7px; min-width: 36px; }
+.photos .row { gap: 3px; }
+.saved-item { padding: 8px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.saved-item > .row { margin-top: 5px; }
+#saved-dialog > .row { margin-bottom: 8px; }
+.journal { max-height: 300px; overflow: auto; }
