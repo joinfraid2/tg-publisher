@@ -1,0 +1,27 @@
+# Security for TG Publisher Web
+
+Changes to browser authentication, browser storage and GitHub Pages deployment
+must preserve these boundaries.
+
+- Keep Telegram API hash, login codes, 2FA passwords and MTProto session keys
+  within the active sign-in/session flow. Keep them out of persistent browser
+  storage, logs, URLs, telemetry, repository files and deployment artifacts.
+  Clear sensitive fields after reading them.
+- Offer the sign-in form only in a secure, top-level browser context. Keep the
+  static initial state hidden until this check passes. Keep CSP restrictive and
+  use text APIs for rendering Telegram or user-provided text.
+- Keep third-party code bundled and locked. Install with the lockfile and
+  dependency lifecycle scripts disabled in CI. Audit dependencies before
+  publication, pin Actions to reviewed commit SHAs and keep Pages write
+  permissions limited to the deployment job.
+- Before publishing authentication changes, verify startup, that embedded
+  pages cannot show the login form, and that a cancelled or failed sign-in does
+  not retain sensitive input. Use simulated inputs for automated checks.
+- Browser storage is scoped to an origin, not to the repository URL path.
+  Other projects under the same GitHub Pages origin share that boundary.
+  The form's top-level check is a client-side safeguard. The frame-ancestors
+  directive needs an HTTP response header and does not work in a CSP meta tag.
+
+References: [defensive CI review checklist](https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/main/skills/implementing-devsecops-security-scanning/SKILL.md),
+[OWASP browser storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html),
+[GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use).

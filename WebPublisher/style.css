@@ -60,3 +60,4 @@ select { display: block; width: 100%; margin-top: 4px; font: inherit; color: var
 .saved-item > .row { margin-top: 5px; }
 #saved-dialog > .row { margin-bottom: 8px; }
 .journal { max-height: 300px; overflow: auto; }
+.boot-status { max-width: 580px; margin: 36px auto; padding: 0 20px; color: var(--muted); }

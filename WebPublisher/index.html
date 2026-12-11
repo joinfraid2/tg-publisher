@@ -12,7 +12,8 @@
   <script defer src="./app.js"></script>
 </head>
 <body>
-  <main>
+  <p id="boot-status" class="boot-status" role="status" hidden></p>
+  <main id="app" hidden inert>
     <header class="masthead">
       <a class="brand" href="./"><img src="./icon.svg" width="38" height="38" alt="">TG Publisher</a>
       <a class="secondary" href="https://github.com/joinfraid2/tg-publisher/releases/latest">Версия для Windows</a>
@@ -67,8 +68,8 @@
         <ol id="journal" class="journal" aria-live="polite"></ol>
       </section>
     </section>
-    <noscript>Включи JavaScript для работы с Telegram.</noscript>
   </main>
+  <noscript><p class="boot-status">Включи JavaScript для работы с Telegram.</p></noscript>
 
   <dialog id="credential">
     <form id="credential-form" autocomplete="off">

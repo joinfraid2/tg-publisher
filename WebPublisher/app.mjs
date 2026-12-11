@@ -121,7 +121,7 @@ function askCredential(password, viaApp) {
   field.value = "";
   return new Promise(resolve => {
     const done = event => {
-      if (event.type === "submit") event.preventDefault();
+      if (event.type === "submit" || event.type === "cancel") event.preventDefault();
       const value = event.type === "submit" ? field.value : "";
       if (!value) loginCancelled = true;
       $("credential-form").removeEventListener("submit", done);
@@ -141,23 +141,27 @@ function askCredential(password, viaApp) {
 
 async function signIn(event) {
   event.preventDefault();
+  const submit = login.querySelector("button");
+  if (submit.disabled || !canStartApp()) return;
   const apiId = Number($("api-id").value);
-  const apiHash = $("api-hash").value.trim();
+  const hashField = $("api-hash");
+  const apiHash = hashField.value.trim();
   const phone = $("phone").value.replace(/[ ()-]/g, "");
   if (!Number.isInteger(apiId) || apiId < 1 || apiId > 2147483647 ||
       !/^[a-f\d]{32}$/i.test(apiHash) || !/^\+[1-9]\d{6,14}$/.test(phone)) {
     status("Проверь API ID, API hash и телефон с международным кодом.", true);
     return;
   }
-  const submit = login.querySelector("button");
+  hashField.value = "";
   submit.disabled = true;
   loginCancelled = false;
   let lastError;
-  const attempt = new TelegramClient(new StringSession(""), apiId, apiHash, {
-    connectionRetries: 2, requestRetries: 2, floodSleepThreshold: 0, transport: new WebSocketTransport(),
-  });
-  attempt.setLogLevel("none");
+  let attempt;
   try {
+    attempt = new TelegramClient(new StringSession(""), apiId, apiHash, {
+      connectionRetries: 2, requestRetries: 2, floodSleepThreshold: 0, transport: new WebSocketTransport(),
+    });
+    attempt.setLogLevel("none");
     status("Подключаюсь к Telegram…");
     await attempt.start({
       phoneNumber: async () => phone,
@@ -181,7 +185,7 @@ async function signIn(event) {
     await loadLocal();
     await loadGroups();
   } catch (error) {
-    await attempt.disconnect().catch(() => {});
+    await attempt?.disconnect().catch(() => {});
     status(loginCancelled ? "Вход отменён." : errorText(lastError ?? error), !loginCancelled);
   } finally {
     submit.disabled = false;
@@ -646,62 +650,77 @@ function renderSaved() {
   if (!list.children.length) list.textContent = "Список пока пуст.";
 }
 
-login.addEventListener("submit", signIn);
-$("search").addEventListener("input", renderGroups);
-$("folders").addEventListener("change", renderGroups);
-$("publish-mode").addEventListener("change", scheduleLabel);
-$("schedule-date").addEventListener("input", scheduleLabel);
-$("open-templates").addEventListener("click", () => openSaved("templates"));
-$("open-sets").addEventListener("click", () => openSaved("sets"));
-$("open-schedule").addEventListener("click", () => openSaved("schedules"));
-$("save-current").addEventListener("click", () => saveCurrent());
-$("new-template").addEventListener("click", clearDraft);
-$("resume").addEventListener("click", restoreQueue);
-$("reload").addEventListener("click", loadGroups);
-$("review").addEventListener("click", publish);
-$("stop").addEventListener("click", () => active?.abort());
-$("photo").addEventListener("change", () => {
-  const files = Array.from($("photo").files);
-  const valid = file => ["image/jpeg", "image/png"].includes(file.type) && file.size > 0 &&
-    file.size <= 10 * 1024 * 1024;
-  if (!files.every(valid) || files.length + photos.length > 10) {
-    $("photo").value = "";
-    status("Добавь до 10 фото JPEG или PNG по 10 МБ каждое.", true);
+function canStartApp() {
+  return window.self === window.top && window.isSecureContext;
+}
+
+function startApp() {
+  if (!canStartApp()) {
+    $("boot-status").textContent = "Открой TG Publisher отдельной вкладкой по защищённому адресу.";
+    $("boot-status").hidden = false;
     return;
   }
-  updatePhotos([...photos, ...files]);
-});
-$("logout").addEventListener("click", async () => {
-  $("logout").disabled = true;
-  try {
-    await client.invoke(new Api.auth.LogOut());
-    await client.disconnect().catch(() => {});
-    client = undefined;
-    account = undefined;
-    selected.clear();
-    ledger.clear();
-    groups = [];
-    nextSendAt = 0;
-    $("body").value = "";
-    $("journal").replaceChildren();
-    updatePhotos();
-    storage = undefined;
-    retryBatch = undefined;
-    resumingBatch = undefined;
-    journalEntries = [];
-    savedTemplates = {};
-    savedSets = {};
-    stagedSchedules = [];
-    availableFolders = [];
-    $("resume").hidden = true;
-    $("connected").hidden = true;
-    $("workspace").hidden = true;
-    login.hidden = false;
-    status("Сеанс завершён.");
-  } catch (error) {
-    status(errorText(error), true);
-  } finally {
-    $("logout").disabled = false;
-  }
-});
-status("Веб-версия готова к подключению.");
+  const app = $("app");
+  app.inert = false;
+  app.hidden = false;
+  login.addEventListener("submit", signIn);
+  $("search").addEventListener("input", renderGroups);
+  $("folders").addEventListener("change", renderGroups);
+  $("publish-mode").addEventListener("change", scheduleLabel);
+  $("schedule-date").addEventListener("input", scheduleLabel);
+  $("open-templates").addEventListener("click", () => openSaved("templates"));
+  $("open-sets").addEventListener("click", () => openSaved("sets"));
+  $("open-schedule").addEventListener("click", () => openSaved("schedules"));
+  $("save-current").addEventListener("click", () => saveCurrent());
+  $("new-template").addEventListener("click", clearDraft);
+  $("resume").addEventListener("click", restoreQueue);
+  $("reload").addEventListener("click", loadGroups);
+  $("review").addEventListener("click", publish);
+  $("stop").addEventListener("click", () => active?.abort());
+  $("photo").addEventListener("change", () => {
+    const files = Array.from($("photo").files);
+    const valid = file => ["image/jpeg", "image/png"].includes(file.type) && file.size > 0 &&
+      file.size <= 10 * 1024 * 1024;
+    if (!files.every(valid) || files.length + photos.length > 10) {
+      $("photo").value = "";
+      status("Добавь до 10 фото JPEG или PNG по 10 МБ каждое.", true);
+      return;
+    }
+    updatePhotos([...photos, ...files]);
+  });
+  $("logout").addEventListener("click", async () => {
+    $("logout").disabled = true;
+    try {
+      await client.invoke(new Api.auth.LogOut());
+      await client.disconnect().catch(() => {});
+      client = undefined;
+      account = undefined;
+      selected.clear();
+      ledger.clear();
+      groups = [];
+      nextSendAt = 0;
+      $("body").value = "";
+      $("journal").replaceChildren();
+      updatePhotos();
+      storage = undefined;
+      retryBatch = undefined;
+      resumingBatch = undefined;
+      journalEntries = [];
+      savedTemplates = {};
+      savedSets = {};
+      stagedSchedules = [];
+      availableFolders = [];
+      $("resume").hidden = true;
+      $("connected").hidden = true;
+      $("workspace").hidden = true;
+      login.hidden = false;
+      status("Сеанс завершён.");
+    } catch (error) {
+      status(errorText(error), true);
+    } finally {
+      $("logout").disabled = false;
+    }
+  });
+  status("Веб-версия готова к подключению.");
+}
+startApp();
