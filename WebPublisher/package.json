@@ -1,0 +1,21 @@
+{
+  "name": "tg-publisher-web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "webpack --mode production",
+    "test": "node --test queue.test.mjs"
+  },
+  "dependencies": {
+    "buffer": "6.0.3",
+    "os-browserify": "0.3.0",
+    "path-browserify": "1.0.1",
+    "process": "0.11.10",
+    "teleproto": "1.236.0",
+    "util": "0.12.5"
+  },
+  "devDependencies": {
+    "webpack": "5.104.1",
+    "webpack-cli": "6.0.1"
+  }
+}

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
+  <title>TG Publisher</title>
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <a class="brand" href="./"><img src="./icon.svg" width="38" height="38" alt="">TG Publisher</a>
+      <a class="secondary" href="https://github.com/joinfraid2/tg-publisher/releases/latest">Версия для Windows</a>
+    </header>
+    <p id="app-status" class="status" role="status">Загружаю веб-версию…</p>
+
+    <section id="account" class="card" aria-labelledby="account-title">
+      <h1 id="account-title">Вход в Telegram</h1>
+      <p>Подключи личный аккаунт, чтобы отправить объявление в тестовые группы.</p>
+      <form id="login" autocomplete="off">
+        <div class="fields">
+          <label>API ID<input id="api-id" inputmode="numeric" pattern="[0-9]+" required></label>
+          <label>API hash<input id="api-hash" type="password" minlength="32" maxlength="32" required></label>
+        </div>
+        <label>Телефон<input id="phone" type="tel" placeholder="+7 900 000-00-00" required></label>
+        <div class="row"><button class="primary" type="submit">Войти в Telegram</button>
+          <a href="https://my.telegram.org/" target="_blank" rel="noopener noreferrer">Где взять API ID и hash</a></div>
+      </form>
+      <div id="connected" class="row" hidden><strong id="account-name"></strong><button id="logout">Выйти из Telegram</button></div>
+      <p class="hint">Сессия хранится в открытой вкладке. Для завершения сеанса Telegram нажми «Выйти из Telegram».</p>
+    </section>
+
+    <section id="workspace" hidden aria-label="Публикация">
+      <div class="columns">
+        <section class="card" aria-labelledby="draft-title">
+          <h2 id="draft-title">Объявление</h2>
+          <label>Текст<textarea id="body" rows="6" placeholder="Напиши текст объявления"></textarea></label>
+          <label for="photo" class="file-label">Прикрепить фото</label>
+          <input id="photo" type="file" accept="image/jpeg,image/png">
+          <p class="hint">Одно фото JPEG или PNG, до 10 МБ.</p>
+          <figure id="photo-preview" hidden><img id="photo-image" alt="Прикреплённое фото"><figcaption id="photo-name"></figcaption>
+            <button id="remove-photo" type="button">Убрать фото</button></figure>
+        </section>
+        <section class="card" aria-labelledby="targets-title">
+          <div class="row spread"><h2 id="targets-title">Группы</h2><button id="reload">Обновить</button></div>
+          <label>Найти группу<input id="search" type="search" placeholder="Название группы"></label>
+          <p id="selection-count" class="hint" aria-live="polite">Выбрано 0 из 2</p>
+          <div id="groups" class="list"></div>
+        </section>
+      </div>
+      <section class="card" aria-labelledby="queue-title">
+        <div class="row spread"><h2 id="queue-title">Отправка</h2>
+          <label class="interval">Пауза между группами, сек.<input id="interval" type="number" min="1" max="86400" value="60"></label></div>
+        <p class="hint">Оставь страницу открытой до завершения отправки.</p>
+        <div class="row"><button id="review" class="primary">Проверить и отправить</button><button id="stop" disabled>Остановить</button></div>
+        <ol id="journal" class="journal" aria-live="polite"></ol>
+      </section>
+    </section>
+    <noscript>Включи JavaScript для работы с Telegram.</noscript>
+  </main>
+
+  <dialog id="credential">
+    <form id="credential-form" autocomplete="off">
+      <h2 id="credential-title"></h2><p id="credential-hint"></p>
+      <label><span id="credential-label"></span><input id="credential-value" required></label>
+      <div class="row"><button class="primary" type="submit">Продолжить</button><button id="cancel-login" type="button">Отмена</button></div>
+    </form>
+  </dialog>
+  <dialog id="confirm">
+    <form method="dialog">
+      <h2>Подтверди публикацию</h2>
+      <p id="summary"></p><ol id="target-summary"></ol>
+      <blockquote id="body-summary"></blockquote>
+      <img id="confirm-image" alt="Фото перед отправкой" hidden>
+      <div class="row"><button class="primary" value="send">Отправить от моего имени</button><button value="cancel">Отмена</button></div>
+    </form>
+  </dialog>
+</body>
+</html>
