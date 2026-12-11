@@ -1,5 +1,7 @@
 # TG Publisher
 
+[Открыть веб-версию TG Publisher](https://joinfraid2.github.io/tg-publisher/)
+
 Приложение для Windows, которое помогает разместить объявление с текстом и фотографиями в выбранных группах Telegram от имени личного аккаунта. Перед отправкой можно проверить список групп и задать паузу между публикациями.
 
 **[Скачать TG Publisher 1.17 для Windows x64 (.exe)](https://github.com/joinfraid2/tg-publisher/releases/download/v1.17.0/TG_Publisher_1_17.exe)**
