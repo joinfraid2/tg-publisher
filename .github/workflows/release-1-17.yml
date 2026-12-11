@@ -1,0 +1,47 @@
+name: Publish TG Publisher 1.17
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release-1-17.yml]
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+concurrency: tg-publisher-release-1-17
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: '48698340287'
+          name: TG-Publisher-Windows-1.17
+      - name: Verify and publish the Windows EXE
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum -c TG_Publisher_1_17.sha256
+          printf '%s\n' 'd85536ed0e3c269843b27f9eed873f57b7c4b0e4ff3878bbd157d68934c6b847  TG_Publisher_1_17.exe' | sha256sum -c -
+          file TG_Publisher_1_17.exe | grep -F 'x86-64'
+          cat > release-notes.md <<'NOTES'
+          TG Publisher 1.17 для Windows x64. Скачайте `TG_Publisher_1_17.exe`. Python входит в сборку.
+
+          - Кнопка «Продолжить очередь…» открывает группы с ошибками и группы, до которых отправка ещё не дошла.
+          - При продолжении сохраняются текст, фотографии и пауза между группами. Уже отправленные публикации пропускаются.
+          - При неподтверждённой доставке приложение предлагает проверить группу в Telegram. Если Telegram указал срок ограничения, очередь можно продолжить после него.
+          NOTES
+          tag=v1.17.0
+          if gh release view "$tag" --json isDraft --jq '.isDraft' > draft.txt 2>/dev/null; then
+            if grep -qx false draft.txt; then
+              exit 0
+            fi
+            gh release upload "$tag" TG_Publisher_1_17.exe TG_Publisher_1_17.sha256 --clobber
+          else
+            gh release create "$tag" TG_Publisher_1_17.exe TG_Publisher_1_17.sha256 --target "$GITHUB_SHA" --title "TG Publisher 1.17" --notes-file release-notes.md --draft
+          fi
+          gh release edit "$tag" --draft=false --latest
