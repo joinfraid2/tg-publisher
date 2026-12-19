@@ -17,6 +17,13 @@ export function requestResult(request) {
 export function accountStorage(db, id) {
   const key = kind => `${id}:${kind}`;
   return {
+    putMany(items) {
+      return new Promise((resolve,reject)=>{
+        const tx=db.transaction("records","readwrite");
+        tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error);
+        for(const [kind,value] of Object.entries(items))tx.objectStore("records").put(value,key(kind));
+      });
+    },
     get(kind) {
       return requestResult(db.transaction("records").objectStore("records").get(key(kind)));
     },

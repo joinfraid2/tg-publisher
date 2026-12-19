@@ -6,7 +6,8 @@ import { Api, TelegramClient, WebSocketTransport } from "teleproto";
 import { StringSession } from "teleproto/sessions/index.js";
 import { runQueue, waitForEvent, waitSeconds } from "./queue.mjs";
 import { accountStorage, openStorage, orderedNames, remainingGroups, safeName, scheduledTimes } from "./storage.mjs";
-import { cancelScheduled, groupFolders, preparePhoto, rescheduleMessage, scheduledIds, sendPost } from "./transport.mjs";
+import {download,backup,desktop,mergeCopies} from "./transfer.mjs";
+import { checkGroup, cancelScheduled, groupFolders, preparePhoto, rescheduleMessage, scheduledIds, sendPost } from "./transport.mjs";
 
 const $ = id => document.getElementById(id);
 const login = $("login");
@@ -45,6 +46,7 @@ function errorText(error) {
   if (waits) {
     const seconds = Number(error.seconds || waits[2]);
     if (seconds > 0) nextSendAt = Math.max(nextSendAt, Date.now() + seconds * 1000);
+    if(account&&nextSendAt){waitNotice();void saveLocal('sendWait',nextSendAt)}
     return seconds > 0 ? `Telegram просит подождать ${seconds} сек.` : "Telegram ограничил отправку.";
   }
   const messages = {
@@ -76,18 +78,138 @@ async function saveLocal(kind, data) {
   return Boolean(storage);
 }
 
+let draftReady=false, restoring=false, draftTimer, dirty=false, draftVersion=0;
+function changed(){
+  if(!draftReady||restoring||!account)return;
+  dirty=true;
+  $('draft-state').textContent='Сохраняем…';
+  clearTimeout(draftTimer);
+  draftTimer=setTimeout(writeDraft,250);
+}
+async function writeDraft(){
+  clearTimeout(draftTimer);
+  if(!draftReady||!account)return;
+  dirty=false;
+  const seq=++draftVersion;
+  const ok=await saveLocal('draft',{body:$('body').value,files:photos,groups:[...selected],interval:$('interval').value});
+  if(seq!==draftVersion||!account||dirty)return;
+  $('draft-state').dataset.error=String(!ok);
+  $('draft-state').textContent=ok?'Сохранено на устройстве · '+new Date().toLocaleTimeString('ru'):'Не удалось сохранить черновик';
+}
+function loadDraft(d){
+  restoring=true;
+  $('body').value=d?.body||'';
+  $('interval').value=d?.interval||'60';
+  $('publish-mode').value='now';$('schedule-date').value='';$('repeat').checked=false;scheduleLabel();
+  selected.clear();
+  for(const id of d?.groups||[])selected.add(id);
+  updatePhotos(d?.files||[]);
+  restoring=false;draftReady=true;
+  $('draft-state').textContent=d?'Черновик восстановлен':'';
+}
+function waitNotice(){
+  const seconds=Math.ceil((nextSendAt-Date.now())/1000);
+  $('pub-wait').textContent=account&&seconds>0?'Пауза Telegram · '+Math.floor(seconds/60)+' мин '+seconds%60+' с':'';
+}
+let recentFolders=[];
+function drawFolders(){
+  const list=$('recent-folders');
+  list.replaceChildren();
+  recentFolders.forEach(({name,handle})=>{
+    list.append(makeButton(name,()=>pickPhotos(handle)));
+  });
+  if(recentFolders.length)list.append(makeButton('Забыть папки',()=>{
+    recentFolders=[];drawFolders();void saveLocal('folders',[]);
+  }));
+}
+async function pickPhotos(startIn){
+  const owner=account;
+  try{
+    const files=await window.showOpenFilePicker({startIn,multiple:true,types:[{description:'Фотографии',accept:{'image/jpeg':['.jpg','.jpeg'],'image/png':['.png']}}]});
+    const images=await Promise.all(files.map(f=>f.getFile()));
+    if(account===owner&&!active)addImages(images);
+  }catch(error){if(error.name!=='AbortError')status('Папка недоступна. Выберите фото обычным способом.',true)}
+}
+async function chooseFolder(){
+  const owner=account;
+  try{
+    const handle=await window.showDirectoryPicker({mode:'read'});
+    if(owner!==account||active)return;
+    const next=[];
+    for(const item of recentFolders)if(!await handle.isSameEntry(item.handle))next.push(item);
+    if(owner!==account)return;
+    recentFolders=[{name:handle.name,handle},...next.slice(0,4)];
+    drawFolders();void saveLocal('folders',recentFolders);
+  }catch(error){if(error.name!=='AbortError')status('Не удалось добавить папку. Выберите фото через поле выше.',true)}
+}
+function addImages(files){
+  if(!files.every(file=>['image/jpeg','image/png'].includes(file.type)&&file.size>0&&file.size<=10485760)||files.length+photos.length>10){
+    status('Добавьте до 10 фото JPEG или PNG по 10 МБ каждое.',true);return;
+  }
+  updatePhotos([...photos,...files]);
+}
+function publisherTools(){
+  $('photo-folders').hidden=!(window.showDirectoryPicker&&window.showOpenFilePicker);
+  $('add-folder').onclick=chooseFolder;
+  for(const id of ['body','interval'])$(id).addEventListener('input',changed);
+  $('save-draft').onclick=writeDraft;
+  window.addEventListener('pagehide',()=>{if(dirty)writeDraft()});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty)writeDraft()});
+  setInterval(waitNotice,1000);
+  $('unselect').onclick=()=>{selected.clear();renderGroups();changed()};
+  $('remove-all').onclick=()=>{if(photos.length&&confirm('Убрать все фотографии?'))updatePhotos()};
+  $('preview-all').onclick=()=>previewAt(0);
+  $('prev-img').onclick=()=>previewAt(galleryIndex-1);
+  $('next-img').onclick=()=>previewAt(galleryIndex+1);
+  $('gallery').onkeydown=e=>{
+    if(e.key==='ArrowLeft')previewAt(galleryIndex-1);
+    if(e.key==='ArrowRight')previewAt(galleryIndex+1);
+  };
+  $('export-studio').onclick=async()=>{
+    try{await download(savedTemplates,savedSets,$('interval').valueAsNumber||60)}
+    catch{$('import-result').textContent='Не удалось создать копию.'}
+  };
+  for(const [button,input,pc] of [['import-studio','backup-file',false],['import-pc','pc-folder',true]]){
+    $(button).onclick=()=>$(input).click();
+    $(input).onchange=async()=>{
+      const files=[...$(input).files],local=storage;
+      $(input).value='';
+      if(!files.length||active)return;
+      if(!local){$('import-result').textContent='Локальная база недоступна.';return}
+      try{
+        const data=pc?await desktop(files):await backup(files[0]);
+        if(local!==storage||active||!confirm('Добавить шаблоны ('+data.entries.length+') и наборы ('+data.sets.length+')'+(pc?'?':' и восстановить паузу?')))return;
+        const templates=mergeCopies(savedTemplates,data.entries),sets=mergeCopies(savedSets,data.sets);
+        await local.putMany({templates,sets});
+        if(local!==storage)return;
+        savedTemplates=templates;savedSets=sets;
+        if(data.interval){$('interval').value=data.interval;changed()}
+        $('import-result').textContent='Добавлено шаблонов: '+data.entries.length+' · наборов: '+data.sets.length;
+      }catch{$('import-result').textContent='Импорт не выполнен. Проверьте формат, наличие всех фотографий и свободное место.'}
+    };
+  }
+}
+let galleryIndex=0;
+function previewAt(index){
+  if(!photos.length)return;
+  galleryIndex=(index+photos.length)%photos.length;
+  $('gallery-title').textContent='Фото '+(galleryIndex+1)+' из '+photos.length;
+  $('gallery-img').src=photoUrls[galleryIndex];
+  if(!$('gallery').open)$('gallery').showModal();
+}
+
 function drawJournal() {
   $("journal").replaceChildren(...journalEntries.map(entry => {
     const row = document.createElement("li");
     row.textContent = `${new Date(entry.date).toLocaleString("ru")} · ${entry.message}`;
-    if (entry.error) row.className = "error";
+    row.className = entry.error ? "error" : /пропуск|уже отправлено/i.test(entry.message) ? "warn" : "ok";
     return row;
   }));
 }
 
 async function journal(message, error = false) {
   journalEntries.unshift({ date: Date.now(), message, error });
-  journalEntries = journalEntries.slice(0, 100);
+  journalEntries = journalEntries.slice(0, 500);
   drawJournal();
   await saveLocal("journal", journalEntries);
 }
@@ -109,6 +231,9 @@ async function loadLocal() {
     storage = undefined;
     $("storage-note").hidden = false;
   }
+  recentFolders=await storage?.get('folders').catch(()=>[])||[];drawFolders();
+  const [draft,wait]=await Promise.all(['draft','sendWait'].map(k=>storage?.get(k).catch(()=>undefined)));
+  nextSendAt=Number(wait)||0;waitNotice();loadDraft(draft);
   drawJournal();
   $("resume").hidden = !retryBatch?.groups.length;
 }
@@ -249,7 +374,7 @@ $('forget').onclick=async()=>{
   try{await vault('delete');loginMode(false);status('Локальная копия удалена.')}catch{status('Не удалось удалить данные браузера.',true)}
 };
 $('lock').onclick=()=>{
-  if(!active&&remembered&&confirm('Заблокировать вкладку? Несохранённый черновик и текущая выдача будут очищены.'))location.reload();
+  if(!active&&remembered&&confirm('Заблокировать вкладку?'))(dirty?writeDraft():Promise.resolve()).then(()=>location.reload());
 };
 
 async function signIn(event) {
@@ -357,7 +482,7 @@ function renderGroups() {
     input.disabled = Boolean(active);
     input.addEventListener("change", () => {
       if (input.checked) selected.add(group.id);
-      else selected.delete(group.id);
+      else selected.delete(group.id);changed();
       renderGroups();
       for (const candidate of container.querySelectorAll("input")) {
         if (candidate.value === group.id) { candidate.focus({ preventScroll: true }); break; }
@@ -391,6 +516,7 @@ function showPhotos(target, edit = false) {
     const figure = document.createElement("figure");
     const preview = document.createElement("img");
     preview.src = photoUrls[index];
+    if(edit)preview.onclick=()=>previewAt(index);
     preview.alt = `Фото ${index + 1}: ${file.name}`;
     const caption = document.createElement("figcaption");
     caption.textContent = `${index + 1}. ${file.name}`;
@@ -422,6 +548,7 @@ function updatePhotos(files = []) {
   photoUrls = photos.map(file => URL.createObjectURL(file));
   $("photo").value = "";
   showPhotos($("photo-list"), true);
+  $('preview-all').disabled=!photos.length;$('remove-all').disabled=!photos.length;changed();
 }
 
 function askToSend(targets, body, interval, times) {
@@ -465,13 +592,37 @@ function scheduleLabel() {
 
 function setBusy(enabled) {
   for (const id of ["logout", "lock", "save-session", "reload", "body", "photo", "interval", "publish-mode", "schedule-date",
-    "open-templates", "open-sets", "resume", "open-schedule", "repeat"]) $(id).disabled = enabled;
+    "unselect","remove-all","import-studio","import-pc","open-templates", "open-sets", "resume", "open-schedule", "repeat"]) $(id).disabled = enabled;
   $("stop").disabled = !enabled;
   showPhotos($("photo-list"), true);
   renderGroups();
 }
 
 async function publish() {
+  if(!account||active||loading())return;
+  if(!navigator.locks)return status('Для безопасной очереди нужен браузер с поддержкой Web Locks.',true);
+  const current=account;
+  try{
+    await navigator.locks.request('tgma-send-'+account.id,{ifAvailable:true},async lock=>{
+      if(!lock)return status('Публикация уже открыта в другой вкладке.',true);
+      if(current!==account)return;
+      if(storage){
+        const [recent,wait,batch,schedules,logs]=await Promise.all(['ledger','sendWait','retry','schedules','journal'].map(k=>storage.get(k)));
+        if(current!==account)return;
+        for(const [key,v] of recent||[])ledger.set(key,v);
+        nextSendAt=Math.max(nextSendAt,Number(wait)||0);
+        stagedSchedules=schedules||[];journalEntries=logs||[];
+        if(batch?.revision!==retryBatch?.revision){
+          retryBatch=batch;drawJournal();resumingBatch=undefined;verified.clear();
+          $('resume').hidden=!batch?.groups.length;
+          return status('Очередь изменилась в другой вкладке. Проверьте журнал и пропуски перед отправкой.',true);
+        }
+      }
+      await publishLocked();
+    });
+  }catch{status('Не удалось открыть очередь. Проверьте локальное хранилище.',true)}
+}
+async function publishLocked() {
   if (active || !client) return;
   if (Date.now() < nextSendAt) {
     status(`Telegram просит подождать ${Math.ceil((nextSendAt - Date.now()) / 1000)} сек.`, true);
@@ -499,7 +650,7 @@ async function publish() {
   }
   if (!await askToSend(groupsToSend, body, interval, times)) return;
 
-  const prior = new Set(retryBatch?.groups.filter(group => group.outcome !== "uncertain").map(group => group.id));
+  const prior = new Set(retryBatch?.groups.filter(group => group.outcome !== "uncertain" || verified.has(group.id)).map(group => group.id));
   const restored = retryBatch && resumingBatch === retryBatch && retryBatch.body === body &&
     groupsToSend.every(group => prior.has(group.id)) &&
     files.length === retryBatch.files.length && files.every((file, i) => file === retryBatch.files[i]);
@@ -512,9 +663,17 @@ async function publish() {
   setBusy(true);
   const targets = groupsToSend.map((group, index) => ({ ...group, when: times?.[index] }));
   const pending = restored ? [...retryBatch.groups] : targets.map(group => ({ id: group.id, title: group.title }));
+  const approved=restored?new Set(verified):new Set();
+  verified.clear();
   resumingBatch = undefined;
   const outcomes = new Map();
-  retryBatch = { groups: pending, body, files, interval, first };
+  const batchId=crypto.randomUUID();
+  const scheduledDraft={body,files,interval};
+  retryBatch = { groups: pending, body, files, interval, first, revision:batchId };
+  await writeDraft();
+  $('pub-progress').hidden=false;
+  $('pub-bar').max=targets.length;$('pub-bar').value=0;
+  $('pub-step').textContent='Подготовка · '+targets.length+' групп';
   const persistQueue = async () => {
     retryBatch.groups = remainingGroups(pending, outcomes);
     $("resume").hidden = !retryBatch.groups.length;
@@ -524,8 +683,15 @@ async function publish() {
   try {
     const identity = await messageIdentity(body, files);
     let uploads;
+    let skipped=0;
+    const reviewed=new Set();
     const result = await runQueue({
       groups: targets, identity, ledger, signal, repeat,
+      approved,
+      check:async group=>{
+        $('pub-step').textContent='Проверка прав · '+(reviewed.size+1)+' из '+targets.length+' · '+group.title;
+        return checkGroup(client,group,files.length>0);
+      },
       rejected: error => error.definitelyNotSent || /^(FLOOD_WAIT|SLOWMODE_WAIT|PEER_FLOOD|CHAT_WRITE_FORBIDDEN|CHAT_SEND_[A-Z_]+_FORBIDDEN|SCHEDULE_DATE_INVALID|SCHEDULE_TOO_MUCH|SEND_AS_PEER_INVALID)(?:_\d+)?$/.test(error.errorMessage ?? ""),
       pause: sig => {
         if (times) return Promise.resolve();
@@ -558,14 +724,19 @@ async function publish() {
           group.when ? Math.floor(group.when / 1000) : undefined);
         if (group.when) {
           stagedSchedules.unshift({ group: { id: group.id, title: group.title }, date: group.when,
-            ids: scheduledIds(response) });
+            draft:scheduledDraft, ids: scheduledIds(response) });
           await saveLocal("schedules", stagedSchedules);
         }
       },
       notify: async (group, outcome, error) => {
+        reviewed.add(group.id);
+        $('pub-bar').value=reviewed.size;
+        $('pub-step').textContent='Проверено '+reviewed.size+' из '+targets.length+' · '+group.title;
+        if(outcome==='skipped')skipped++;
         if (outcome === "already") outcomes.set(group.id, "sent");
         if (outcome === "uncertain") outcomes.set(group.id, "uncertain");
         const messages = {
+          skipped: "пропуск · нет прав или группа недоступна",
           already: "уже отправлено",
           uncertain: "доставка не подтверждена, проверь группу в Telegram",
           sent: times ? "принято планировщиком Telegram" : "опубликовано",
@@ -575,38 +746,53 @@ async function publish() {
       },
     });
     const final = result.failed || signal.aborted ? "Очередь остановлена" : "Очередь завершена";
+    $('pub-step').textContent=final+' · проверено '+reviewed.size+' из '+targets.length+' · пропусков по правам: '+skipped;
     status(`${final}. ${times ? "Запланировано" : "Отправлено"}: ${result.sent}.`, result.failed);
   } catch (error) {
     status(error?.message?.startsWith("Время отложенного") ? error.message : errorText(error), true);
   } finally {
     await persistQueue();
+    if(retryBatch.groups.length)$('pub-step').textContent+=' · осталось: '+retryBatch.groups.length;
     active = undefined;
     $("repeat").checked = false;
     setBusy(false);
   }
 }
 
-function restoreQueue() {
-  if (!retryBatch || active) return;
-  const pending = retryBatch.groups.filter(group => group.outcome !== "uncertain");
-  if (!pending.length) {
-    status("Проверь неподтверждённые отправки в самих группах Telegram.", true);
-    return;
+let verified=new Set();
+function restoreQueue(){
+  if(!retryBatch||active)return;
+  const list=$('retry-list');
+  list.replaceChildren();
+  const choices=[];
+  for(const g of retryBatch.groups){
+    const row=document.createElement('label'),box=document.createElement('input');
+    const absent=!groups.some(item=>item.id===g.id);
+    box.type='checkbox';box.disabled=absent;
+    box.checked=!absent&&g.outcome!=='uncertain';
+    const reason=absent?'недоступна':g.outcome==='uncertain'?'доставка не подтверждена':g.outcome==='failed'?'ограничена отправка':'ожидает';
+    row.append(box,g.title+' · '+reason);list.append(row);choices.push([g,box]);
   }
-  if (($("body").value.trim() || photos.length) && !window.confirm("Открыть сохранённую очередь вместо черновика?")) return;
-  resumingBatch = retryBatch;
-  $("body").value = retryBatch.body;
-  updatePhotos(retryBatch.files);
-  $("interval").value = String(retryBatch.interval);
-  $("publish-mode").value = retryBatch.first === null ? "now" : "schedule";
-  $("schedule-date").value = retryBatch.first > Date.now() ? localDateInput(retryBatch.first) : "";
-  selected.clear();
-  for (const group of pending) if (groups.some(item => item.id === group.id)) selected.add(group.id);
-  scheduleLabel();
-  renderGroups();
-  status(`Очередь восстановлена. Доступно групп: ${selected.size} из ${pending.length}. Проверь объявление перед отправкой.`);
+  $('retry-apply').onclick=()=>{
+    const chosen=choices.filter(([,box])=>box.checked&&!box.disabled).map(([g])=>g);
+    if(!chosen.length)return alert('Отметьте хотя бы одну доступную группу.');
+    const unsure=chosen.filter(g=>g.outcome==='uncertain');
+    if(unsure.length&&!confirm('Вы проверили в Telegram, включая отложенные сообщения, что публикаций нет? При повторе возможны дубли.'))return;
+    if(($('body').value.trim()||photos.length)&&!confirm('Заменить текущий черновик сохранённой очередью?'))return;
+    verified=new Set(unsure.map(g=>g.id));
+    resumingBatch=retryBatch;
+    $('body').value=retryBatch.body;
+    updatePhotos(retryBatch.files);
+    $('interval').value=retryBatch.interval;
+    $('publish-mode').value=retryBatch.first===null?'now':'schedule';
+    $('schedule-date').value=retryBatch.first>Date.now()?localDateInput(retryBatch.first):'';
+    $('repeat').checked=false;
+    selected.clear();for(const g of chosen)selected.add(g.id);
+    scheduleLabel();renderGroups();changed();$('retry-dialog').close();
+    status('Восстановлено групп: '+selected.size+'. Проверьте объявление перед отправкой.');
+  };
+  $('retry-dialog').showModal();
 }
-
 function openSaved(mode) {
   studioMode = mode;
   $("saved-title").textContent = { templates: "Шаблоны", sets: "Наборы групп", schedules: "Отложенные публикации" }[mode];
@@ -618,7 +804,7 @@ function openSaved(mode) {
   $("saved-note").textContent = ({
     templates: "Сохрани текст и фото под своим названием.",
     sets: "Отметь группы на главном экране и сохрани этот выбор как набор.",
-    schedules: "Ранее принятые Telegram задания для этого аккаунта. Время показано по часам устройства.",
+    schedules: "Время устройства. Для замены альбома, текста или групп отмените задание и отредактируйте его копию. Действие касается только выбранной группы. Прошедшая дата не подтверждает доставку.",
   })[mode];
   renderSaved();
   $("saved-dialog").showModal();
@@ -646,7 +832,7 @@ function applySaved(name) {
     const ids = new Set(savedSets[name]);
     for (const group of groups) if (ids.has(group.id)) selected.add(group.id);
     renderGroups();
-    status(`Выбрано доступных групп из набора: ${selected.size} из ${ids.size}.`);
+    changed();status(`Выбрано доступных групп из набора: ${selected.size} из ${ids.size}.`);
   }
   $("saved-dialog").close();
 }
@@ -682,6 +868,50 @@ async function saveCurrent(copySource) {
   renderSaved();
 }
 
+async function scheduleAction(entry,action){
+  const current=account;
+  try{
+    await navigator.locks.request('tgma-send-'+current.id,{ifAvailable:true},async lock=>{
+      if(!lock)throw Error('Другая вкладка сейчас работает с очередью.');
+      if(current!==account)return;
+      if(storage){
+        const stored=await storage.get('schedules')||[];
+        if(current!==account)return;
+        const signature=items=>JSON.stringify(items.map(e=>[e.group.id,e.date,e.ids,e.cancelled]));
+        if(signature(stored)!==signature(stagedSchedules)){
+          stagedSchedules=stored;renderSaved();
+          throw Error('Расписание изменилось в другой вкладке. Проверьте список.');
+        }
+      }
+      await action();
+    });
+  }catch(error){
+    $('saved-note').textContent=error.errorMessage?errorText(error):error.message;
+  }
+}
+async function editScheduled(entry,group){
+  if(active||!entry.draft)return;
+  const future=!entry.cancelled&&entry.date>Date.now();
+  const question=future?'Отменить задание в группе «'+entry.group.title+'» в Telegram и заменить текущий черновик его копией? Новую версию нужно будет отправить вручную.':
+    'Заменить черновик копией? Если время уже прошло, сначала проверьте в Telegram, не было ли сообщение отправлено.';
+  if(!confirm(question))return;
+  if(future){
+    if(!group||!entry.ids.length||entry.date<=Date.now()+10000)throw Error('Проверьте задание в Telegram. До отправки слишком мало времени или нет доступа.');
+    await cancelScheduled(client,group,entry.ids);
+    entry.cancelled=true;
+    await saveLocal('schedules',stagedSchedules);
+    renderSaved();
+  }
+  $('body').value=entry.draft.body;updatePhotos(entry.draft.files);
+  $('interval').value=entry.draft.interval;
+  selected.clear();if(group)selected.add(group.id);
+  $('publish-mode').value='schedule';$('repeat').checked=false;
+  $('schedule-date').value=future?localDateInput(entry.date):'';
+  scheduleLabel();renderGroups();await writeDraft();
+  $('saved-dialog').close();$('body').focus();
+  status('Проверьте текст, фото, группы и время. Для публикации подтвердите отправку.');
+}
+
 function renderSaved() {
   const list = $("saved-list");
   list.replaceChildren();
@@ -693,12 +923,16 @@ function renderSaved() {
       row.textContent = `${entry.group.title} · ${new Date(entry.date).toLocaleString("ru")} · ${entry.cancelled
         ? "Отменено" : future ? "Запланировано" : "Время отправки прошло"}`;
       const group = groups.find(candidate => candidate.id === entry.group.id);
+      if(entry.draft){
+        row.append(document.createElement('br'),entry.draft.body.slice(0,80)||'Фото без подписи',' · фото: '+entry.draft.files.length);
+        if(!future||entry.cancelled||group&&entry.ids.length)row.append(' ',makeButton(future&&!entry.cancelled?'Отменить и редактировать':'Открыть копию',()=>scheduleAction(entry,()=>editScheduled(entry,group))));
+      }
       if (future && !entry.cancelled && group && entry.ids.length) {
         if (entry.ids.length === 1) row.append(" ", makeButton("Изменить время", () => {
           const field = $("reschedule-date");
           field.value = localDateInput(entry.date);
           $("reschedule-fields").hidden = false;
-          $("reschedule-save").onclick = async () => {
+          $("reschedule-save").onclick = () => scheduleAction(entry,async () => {
             const button = $("reschedule-save");
             button.disabled = true;
             const date = new Date(field.value).getTime();
@@ -715,11 +949,13 @@ function renderSaved() {
             } finally {
               button.disabled = false;
             }
-          };
+          });
         }));
-        row.append(" ", makeButton("Отменить в Telegram", async event => {
+        row.append(" ", makeButton("Отменить в Telegram", event => {
+          const cancel=event.currentTarget;
+          return scheduleAction(entry,async()=>{
           if (!window.confirm("Убрать отложенные сообщения из этой группы?")) return;
-          event.currentTarget.disabled = true;
+          cancel.disabled = true;
           try {
             await cancelScheduled(client, group, entry.ids);
             entry.cancelled = true;
@@ -729,6 +965,7 @@ function renderSaved() {
             $("saved-note").textContent = errorText(error);
             renderSaved();
           }
+          });
         }));
       }
       list.append(row);
@@ -781,7 +1018,7 @@ function startApp() {
   market = createMarket(()=>client,()=>Boolean(active));
   app.inert = false;
   app.hidden = false;
-  setupGuide();
+  publisherTools();setupGuide();
   setupVault();
   login.addEventListener("submit", signIn);
   $("search").addEventListener("input", renderGroups);
@@ -799,18 +1036,13 @@ function startApp() {
   $("stop").addEventListener("click", () => active?.abort());
   $("photo").addEventListener("change", () => {
     const files = Array.from($("photo").files);
-    const valid = file => ["image/jpeg", "image/png"].includes(file.type) && file.size > 0 &&
-      file.size <= 10 * 1024 * 1024;
-    if (!files.every(valid) || files.length + photos.length > 10) {
-      $("photo").value = "";
-      status("Добавь до 10 фото JPEG или PNG по 10 МБ каждое.", true);
-      return;
-    }
-    updatePhotos([...photos, ...files]);
+    $('photo').value='';
+    addImages(files);
   });
   $("logout").addEventListener("click", async () => {
     $("logout").disabled = true;
     try {
+      if(dirty)await writeDraft();
       await client.invoke(new Api.auth.LogOut());
       let removed=true;
       if(remembered)try{await vault('delete')}catch{removed=false}
@@ -818,6 +1050,10 @@ function startApp() {
       await client.disconnect().catch(() => {});
       client = undefined;
       account = undefined;
+      recentFolders=[];drawFolders();$('import-result').textContent='';
+      draftReady=false;dirty=false;clearTimeout(draftTimer);draftVersion++;verified.clear();
+      $('pub-progress').hidden=true;$('pub-wait').textContent='';$('retry-list').replaceChildren();
+      $('saved-list').replaceChildren();$('gallery-img').removeAttribute('src');
       market.logout();
       selected.clear();
       ledger.clear();

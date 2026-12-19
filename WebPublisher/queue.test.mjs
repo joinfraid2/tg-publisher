@@ -51,3 +51,33 @@ test("a confirmed rejection keeps the group eligible for a later attempt", async
   options.send = async () => {};
   assert.deepEqual(await runQueue(options), { sent: 2, failed: false });
 });
+
+test("denied preflight and rejected group do not block the next post",async()=>{
+  for(const stage of ['check','send']){
+    const o=base(),calls=[],outcomes=[];
+    o.check=g=>stage!=='check'||g.id!=='1';
+    o.send=g=>{
+      if(g.id==='1')throw {errorMessage:'CHAT_SEND_PHOTOS_FORBIDDEN'};
+      calls.push(g.id);
+    };
+    o.record=(g,v)=>outcomes.push(g.id+v);
+    assert.equal((await runQueue(o)).sent,1);
+    assert.deepEqual(calls,['2']);
+    assert.ok(outcomes.includes('1failed'));
+    assert.equal(o.ledger.has('ad:1'),false);
+  }
+});
+test("limits halt the queue even before upload",async()=>{
+  const o=base();
+  o.check=()=>{throw {errorMessage:'FLOOD_WAIT_60'}};
+  assert.deepEqual(await runQueue(o),{sent:0,failed:true});
+  assert.equal(o.ledger.size,0);
+});
+test("only explicitly verified uncertain groups may be retried",async()=>{
+  const o=base(),calls=[];
+  o.ledger=new Map([['ad:1','uncertain'],['ad:2','uncertain']]);
+  o.repeat=true;o.approved=new Set(['2']);
+  o.send=g=>calls.push(g.id);
+  await runQueue(o);
+  assert.deepEqual(calls,['2']);
+});

@@ -1,16 +1,29 @@
-export async function runQueue({ groups, identity, ledger, send, pause, beforeSend, notify, signal, record = () => {}, repeat = false, rejected = () => false }) {
+export async function runQueue({ groups, identity, ledger, send, pause, beforeSend, notify, signal, approved = new Set(), check = async () => true, record = () => {}, repeat = false, rejected = () => false }) {
   let sent = 0;
+  const local = error => /^(CHAT_WRITE_FORBIDDEN|CHAT_SEND_[A-Z_]+_FORBIDDEN|CHANNEL_PRIVATE|USER_BANNED_IN_CHANNEL|CHAT_ADMIN_REQUIRED|CHAT_FORBIDDEN|SEND_AS_PEER_INVALID)$/.test(error?.errorMessage);
+  const skip = async (group,error) => {
+    await record(group,"failed");
+    await notify(group,"skipped",error);
+  };
   for (const group of groups) {
     if (signal.aborted) break;
     const key = `${identity}:${group.id}${group.when ? `:${group.when}` : ""}`;
     const previous = ledger.get(key);
-    if (previous && !(repeat && previous === "sent")) {
+    if (previous && !(previous === "uncertain" && approved.has(group.id)) && !(repeat && previous === "sent")) {
       await notify(group, previous === "sent" ? "already" : "uncertain");
       continue;
     }
     if (sent > 0) await pause(signal);
     if (signal.aborted) break;
-    await beforeSend(signal, group);
+    try {
+      if (!await check(group)) { await skip(group); continue; }
+      if (signal.aborted) break;
+      await beforeSend(signal, group);
+    } catch(error) {
+      if(local(error)){ await skip(group,error); continue; }
+      await notify(group,"failed",error);
+      return {sent,failed:true};
+    }
     if (signal.aborted) break;
     ledger.set(key, "uncertain");
     await record(group, "uncertain");
@@ -23,9 +36,10 @@ export async function runQueue({ groups, identity, ledger, send, pause, beforeSe
     try {
       await send(group);
     } catch (error) {
-      if (rejected(error)) {
+      if (local(error) || rejected(error)) {
         if (previous) ledger.set(key, previous);
         else ledger.delete(key);
+        if(local(error)){ await skip(group,error); continue; }
         await record(group, "pending");
       }
       await notify(group, "failed", error);

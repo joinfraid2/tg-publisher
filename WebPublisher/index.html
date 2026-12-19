@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.6</title>
+  <title>TG Market Assistant 1.7</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
@@ -105,7 +105,7 @@
           <a href="https://my.telegram.org/" target="_blank" rel="noopener noreferrer">Где взять API ID и hash</a></div>
       </form>
       <div id="connected" class="row" hidden><strong id="account-name"></strong><button id="save-session">Запомнить меня</button><button id="lock" hidden>Заблокировать</button><button id="logout">Выйти из Telegram</button></div>
-      <p class="hint">Вход выполняется напрямую через Telegram. Не передавайте коды и API hash другим людям. Без сохранения сессия доступна только в этой вкладке. При сохранении шифруются данные входа. Шаблоны и журнал хранятся отдельно без этого шифрования. Для завершения сеанса Telegram нажми «Выйти из Telegram».</p>
+      <p class="hint">Вход выполняется напрямую через Telegram. Не передавайте коды и API hash другим людям. Без сохранения сессия доступна только в этой вкладке. При сохранении шифруются данные входа. Черновики, шаблоны и журнал хранятся отдельно без этого шифрования. Для завершения сеанса Telegram нажми «Выйти из Telegram».</p>
     </section>
 
     <section id="workspace" hidden aria-label="Публикация">
@@ -115,13 +115,18 @@
           <label>Текст<textarea id="body" rows="6" placeholder="Напиши текст объявления"></textarea></label>
           <label for="photo" class="file-label">Прикрепить фото</label>
           <input id="photo" type="file" accept="image/jpeg,image/png" multiple>
+          <details id="photo-folders" hidden><summary>Недавние папки</summary>
+          <p class="hint">Добавьте папку и нажмите её название для выбора фото. В браузере сохраняются ссылки на пять последних папок.</p>
+          <button id="add-folder">Добавить папку</button><div class="row" id="recent-folders"></div></details>
           <p class="hint">До 10 фото JPEG или PNG, до 10 МБ каждое.</p>
+          <div class="row"><button id="preview-all">Просмотреть фото</button><button id="remove-all">Убрать все фото</button></div>
           <div id="photo-list" class="photos"></div>
         </section>
         <section class="card" aria-labelledby="targets-title">
           <div class="row spread"><h2 id="targets-title">Группы</h2><div class="row"><button id="open-sets">Наборы</button><button id="reload">Обновить</button></div></div>
           <label>Папка Telegram<select id="folders"><option value="">Все группы</option></select></label>
           <label>Найти группу<input id="search" type="search" placeholder="Название группы"></label>
+          <button id="unselect">Снять выбор</button>
           <p id="selection-count" class="hint" aria-live="polite">Выбрано 0</p>
           <div id="groups" class="list"></div>
         </section>
@@ -134,9 +139,19 @@
           <p id="schedule-note" class="hint" aria-live="polite"></p></div>
         <label class="group"><input id="repeat" type="checkbox">Разрешить повторную публикацию</label>
         <p class="hint">Оставь вкладку открытой, пока очередь отправляется или передаётся Telegram.</p>
+        <div class="row"><button id="save-draft">Сохранить черновик</button><small id="draft-state"></small></div>
+        <small class="hint">Черновик с фото, группами и паузой автоматически сохраняется в этом браузере без шифрования. При восстановлении ничего не отправляется.</small>
+        <div id="pub-wait" role="status"></div><div id="pub-progress" hidden><strong id="pub-step"></strong><progress id="pub-bar"></progress></div>
         <div class="row"><button id="review" class="primary">Проверить и отправить</button><button id="stop" disabled>Остановить</button>
-          <button id="resume" hidden>Продолжить очередь</button><button id="open-schedule">Отложенные</button></div>
+          <button id="resume" hidden>Исправить пропуски</button><button id="open-schedule">Отложенные</button></div>
         <p id="storage-note" class="hint" hidden>Браузер ограничил хранение данных. Шаблоны, наборы и журнал доступны только в этой вкладке.</p>
+        <details><summary>Перенос шаблонов и настроек</summary>
+          <p class="hint">Копия содержит шаблоны с фото, наборы групп и паузу. Файл без шифрования. Данные входа и журнал в него не входят.</p>
+          <div class="row"><button id="export-studio">Скачать копию</button><button id="import-studio">Загрузить копию</button><button id="import-pc">Из папки TG Publisher</button></div>
+          <input type="file" id="backup-file" accept=".json" hidden><input type="file" id="pc-folder" webkitdirectory multiple hidden>
+          <p class="hint">Для переноса с ПК выберите только папку data/templates. Одинаковые имена будут переименованы.</p>
+          <p id="import-result" role="status"></p></details>
+        <h3>Журнал отправки</h3>
         <ol id="journal" class="journal" aria-live="polite"></ol>
       </section>
     </section>
@@ -170,6 +185,11 @@
       <button id="reschedule-save" type="button">Сохранить время</button></div>
     <div id="saved-list" class="list"></div>
   </dialog>
+  <dialog id="gallery"><form method="dialog"><div class="row spread"><strong id="gallery-title"></strong><button>Закрыть</button></div></form>
+    <img id="gallery-img" alt="Просмотр фотографии"><div class="row"><button id="prev-img">← Назад</button><button id="next-img">Дальше →</button></div></dialog>
+  <dialog id="retry-dialog"><form method="dialog"><div class="row spread"><h2>Исправить пропуски</h2><button>Закрыть</button></div></form>
+    <p>Отметьте группы для продолжения. Если доставка не подтверждена, сначала проверьте сообщение в Telegram. Отмечайте такую группу только при отсутствии публикации.</p>
+    <div id="retry-list" class="list"></div><button id="retry-apply" class="primary">Загрузить в редактор</button></dialog>
   <dialog id="confirm">
     <form method="dialog">
       <h2>Подтверди публикацию</h2>

@@ -452,7 +452,7 @@ export function createMarket(client,busy){
       if(!field.value.trim())field.value=(value('term').trim()||value('kind')||'')+'\n'+price;
       else if(!field.value.includes(price)&&confirm('Добавить цену в конец текущего черновика?'))field.value+='\n'+price;
       else if(!field.value.includes(price))return;
-      tab('workspace');field.focus();
+      field.dispatchEvent(new Event('input'));tab('workspace');field.focus();
     };
   }
   function render(){

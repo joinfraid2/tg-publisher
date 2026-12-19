@@ -86,3 +86,15 @@ export function rescheduleMessage(client, group, id, timestamp) {
   return client.invoke(new Api.messages.EditMessage({ peer: group.peer, id, scheduleDate: Math.floor(timestamp / 1000) }),
     undefined, sendOptions);
 }
+
+// Resolve current restrictions immediately before sending, including changes since login.
+export async function checkGroup(client, group, photos) {
+  const chat = await client.getEntity(group.peer);
+  if (!chat || chat.left || chat.deactivated || chat.migratedTo || chat.broadcast ||
+      /Forbidden|Empty/.test(chat.className) || chat.adminRights?.anonymous) return false;
+  if (chat.creator || chat.adminRights) return true;
+  const personal = chat.bannedRights;
+  const effective = personal && (!personal.untilDate || personal.untilDate*1000>Date.now()) ? personal : null;
+  return ![effective,chat.defaultBannedRights].some(rule => rule &&
+    (rule.viewMessages || rule.sendMessages || (photos ? rule.sendMedia || rule.sendPhotos : rule.sendPlain)));
+}
