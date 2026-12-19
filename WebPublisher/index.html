@@ -43,7 +43,8 @@
 <label>Название<input id="term" type="search" placeholder="Модель или товар"></label>
 <label>Категория<select id="kind"><option value="">Все категории</option></select></label>
 <label>Район<select id="area"><option value="">Все районы</option><option>Север</option><option>Центр</option><option>Юг</option></select></label>
-<label>Тип<select id="deal"><option>Продажа</option><option>Бесплатно</option><option>Аренда</option></select></label>
+<label>Тип<select id="deal"><option>Продажа</option><option>Бесплатно</option><option>Аренда</option><option>Переуступка</option><option>Спрос</option></select></label>
+<label id="sub-label" hidden>Тип жилья<select id="subtype"><option value="">Все типы</option></select></label>
 <label>От, ₫<input id="low" type="number" min="0" placeholder="0"></label>
 <label>До, ₫<input id="high" type="number" min="0" placeholder="Без лимита"></label>
 <label>За период<select id="period"><option value="30">30 дней</option><option value="7">7 дней</option><option value="1">Сутки</option></select></label>
@@ -55,6 +56,12 @@
 <div class="row spread toolbar"><b id="count"></b><label><input id="likes" type="checkbox"> Избранное</label><label><input id="pics" type="checkbox"> С фото</label><select id="sort" aria-label="Сортировка"><option>Сначала новые</option><option>Сначала дешевле</option><option>Сначала дороже</option></select><button id="reset-market">Сбросить</button></div>
 <div id="tiles"></div><button id="more" hidden>Ещё объявления</button>
 </section>
+<dialog id="fix" aria-labelledby="fix-heading"><h2 id="fix-heading">Исправить объявление</h2>
+<p id="fix-name"></p><p id="auto"></p>
+<label>Категория<select id="fix-cat"></select></label>
+<label>Тип сделки<select id="fix-deal"></select></label>
+<p>Исправление сохранится только в этом браузере для вашего аккаунта. Исходный пост в Telegram не изменится.</p>
+<div class="row"><button id="save-fix" class="primary">Сохранить</button><button id="undo-fix">Вернуть автоопределение</button><button id="cancel-fix">Отмена</button></div></dialog>
 <dialog id="details"><button id="close-detail">Закрыть</button><div id="detail-content"></div></dialog>
 <section id="account" hidden class="card" aria-labelledby="account-title">
       <h1 id="account-title">Вход в Telegram</h1>

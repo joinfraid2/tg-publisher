@@ -1,4 +1,4 @@
-import {parse,stats,types} from './pricing.mjs';
+import {parse,stats,types,adjusted,subtypes} from './pricing.mjs';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 const money=n=>n?new Intl.NumberFormat('ru-RU').format(n)+' ₫':'Цена не указана';
@@ -6,6 +6,56 @@ export function createMarket(client,busy){
   let groups=[],rows=[],visible=[],limit=20,version=0,until=0;
   const saved=new Set(),picked=new Set(),media=new Map();
   const value=id=>$(id).value;
+  let owner='',editing;
+  const cats=[...Object.keys(types),'Прочее'];
+  const deals=[...$('deal').options].map(o=>o.value);
+  for(const name of cats)$('fix-cat').add(new Option(name,name));
+  for(const name of deals)$('fix-deal').add(new Option(name,name));
+  for(const name of [...Object.keys(subtypes),'Другое'])$('subtype').add(new Option(name,name));
+  async function identify(item,account){
+    const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(item.key));
+    const id='tgma.fix.'+account+'.'+Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
+    let fix;
+    try{fix=JSON.parse(localStorage.getItem(id))}catch{}
+    return adjusted({...item,id},cats.includes(fix?.cat)&&deals.includes(fix?.deal)?fix:{});
+  }
+  function editButton(item){
+    const b=node('button',item.edited?'Изменить исправление':'Неверная категория?','correct');
+    b.onclick=()=>{
+      editing=item;$('fix-cat').value=item.cat;$('fix-deal').value=item.deal;
+      $('fix-name').textContent=item.title;
+      $('auto').textContent='Автоматически: '+item.autoCat+' · '+item.autoDeal;
+      $('undo-fix').hidden=!item.edited;
+      $('fix').showModal();
+    };
+    return b;
+  }
+  function saveFix(undo){
+    if(!editing||!rows.includes(editing))return $('fix').close();
+    const fix=undo?{}:{cat:value('fix-cat'),deal:value('fix-deal')};
+    const revised=adjusted(editing,fix);
+    let local=true;
+    try{
+      if(revised.edited)localStorage.setItem(editing.id,JSON.stringify(fix));
+      else localStorage.removeItem(editing.id);
+    }catch{local=false}
+    rows[rows.indexOf(editing)]=revised;
+    picked.delete(editing.key);
+    $('fix').close();$('details').close();render();
+    $('info').textContent=revised.cat+' · '+revised.deal+'. '+(local?'':'Хранилище недоступно. Исправление действует до загрузки. ')+(visible.includes(revised)?'':'Карточка скрыта текущими фильтрами.');
+  }
+  $('fix').onclose=()=>{editing=null;$('fix-name').textContent=''};
+  $('save-fix').onclick=()=>saveFix(false);
+  $('undo-fix').onclick=()=>saveFix(true);
+  $('cancel-fix').onclick=()=>$('fix').close();
+  function amount(r){
+    if(r.deal==='Бесплатно')return 'Бесплатно';
+    if(r.rental)return r.cost?money(r.cost)+' / мес.':'Аренда не уточнена';
+    return money(r.cost);
+  }
+  function describeItem(r){
+    return [r.cat,r.subtype,r.deal,r.edited?'исправлено':''].filter(Boolean).join(' · ');
+  }
   function tab(id){
     for(const name of ['account','market','workspace'])$(name).hidden=name!==id;
     for(const [key,on] of [['find-tab',id==='market'],['sell-tab',['workspace'].includes(id)],['me-tab',id==='account']])$(key).classList.toggle('primary',on);
@@ -22,7 +72,7 @@ export function createMarket(client,busy){
     picked.clear();limit=20;render();
   }
   function clean(){
-    version++;folders=[];$('finder-folder').replaceChildren(new Option('Все группы',''));$('finder-name').value='';$('marked').textContent='';saved.clear();picked.clear();rows=[];groups=[];until=0;
+    version++;owner='';$('fix').close();visible=[];folders=[];$('finder-folder').replaceChildren(new Option('Все группы',''));$('finder-name').value='';$('marked').textContent='';saved.clear();picked.clear();rows=[];groups=[];until=0;
     for(const url of media.values())URL.revokeObjectURL(url);
     media.clear();$('details').close();$('detail-content').replaceChildren();$('choices').replaceChildren();$('sync').disabled=false;
   }
@@ -103,7 +153,14 @@ export function createMarket(client,busy){
       }
       if(gen!==version)return;
       for(const url of media.values())URL.revokeObjectURL(url);
-      media.clear();rows=[...found.values()];picked.clear();limit=20;
+      media.clear();
+      const updated=[];
+      for(const item of found.values()){
+        if(gen!==version)return;
+        updated.push(await identify(item,owner));
+      }
+      if(gen!==version)return;
+      $('fix').close();$('details').close();rows=updated;picked.clear();limit=20;
       $('info').textContent='Проверено сообщений: '+total+' · ошибок групп: '+errors+(until>Date.now()?' · пауза до '+new Date(until).toLocaleTimeString():'');
       if(!errors)$('sources').open=false;
       render();
@@ -134,17 +191,29 @@ export function createMarket(client,busy){
   }
   function detail(item){
     const content=$('detail-content');
-    content.replaceChildren(node('h2',money(item.cost)),picture(item));
+    content.replaceChildren(node('h2',amount(item)),node('p',describeItem(item)),picture(item));
     if(item.photos?.length>1){
       let i=0;const b=node('button','Следующее фото · 1 / '+item.photos.length);
-      b.onclick=()=>{i=(i+1)%item.photos.length;content.children[1].replaceWith(picture(item,i));b.textContent='Следующее фото · '+(i+1)+' / '+item.photos.length};content.append(b);
+      b.onclick=()=>{i=(i+1)%item.photos.length;content.querySelector(".cover").replaceWith(picture(item,i));b.textContent='Следующее фото · '+(i+1)+' / '+item.photos.length};content.append(b);
     }
+    if(item.deposit)content.append(node('p','Депозит · '+money(item.deposit)));
+    if(item.fee)content.append(node('p','Плата за переуступку · '+money(item.fee)));
+    content.append(editButton(item));
     content.append(node('p',item.text),node('small',item.source));
     if(item.link){const a=node('a','Открыть в Telegram ↗');a.href=item.link;a.target='_blank';a.rel='noopener noreferrer';content.append(a)}
     $('details').showModal();
   }
   $('close-detail').onclick=()=>$('details').close();
   function calculate(){
+    const selling=value('deal')==='Продажа';
+    $('transfer').hidden=!selling;
+    if(!selling){
+      $('basis').textContent=value('deal');
+      $('median').textContent=({'Переуступка':'Бюджет по месячной аренде','Аренда':'Аренда','Спрос':'Запросы покупателей и арендаторов','Бесплатно':'Бесплатные предложения'})[value('deal')];
+      $('range').textContent='';
+      $('tip').textContent=['Переуступка','Аренда'].includes(value('deal'))?'Для жилья фильтр цены учитывает месячную аренду без депозита и разовых платежей.':'Эти объявления не влияют на медиану продаж.';
+      $('uncheck').hidden=true;$('transfer').disabled=true;return;
+    }
     const selected=visible.filter(r=>picked.has(r.key));
     const base=selected.length?selected:visible;
     const {n,low,high,median}=stats(base);
@@ -166,7 +235,9 @@ export function createMarket(client,busy){
   }
   function render(){
     const q=value('term').trim().toLowerCase(),a=Number(value('low')),b=Number(value('high'));
-    visible=rows.filter(r=>(!q||(r.split?r.title:r.text).toLowerCase().includes(q))&&(!value('kind')||value('kind')===r.cat)&&(!value('area')||value('area')===r.area)&&value('deal')===r.deal&&(!a||r.cost>=a)&&(!b||r.cost&&r.cost<=b)&&Date.now()-r.date<=Number(value('period'))*86400000&&(!$('likes').checked||saved.has(r.key))&&(!$('pics').checked||r.photos?.length));
+    $('sub-label').hidden=value('kind')!=='Жильё';
+    if($('sub-label').hidden)$('subtype').value='';
+    visible=rows.filter(r=>(!value('subtype')||r.subtype===value('subtype'))&&(!q||(r.split?r.title:r.text).toLowerCase().includes(q))&&(!value('kind')||value('kind')===r.cat)&&(!value('area')||value('area')===r.area)&&value('deal')===r.deal&&(!a||r.cost>=a)&&(!b||r.cost&&r.cost<=b)&&Date.now()-r.date<=Number(value('period'))*86400000&&(!$('likes').checked||saved.has(r.key))&&(!$('pics').checked||r.photos?.length));
     const sort=$('sort').selectedIndex;
     visible.sort((a,b)=>!sort?b.date-a.date:!a.cost?1:!b.cost?-1:(a.cost-b.cost)*(sort===1?1:-1));
     for(const key of picked)if(!visible.some(r=>r.key===key))picked.delete(key);
@@ -177,9 +248,9 @@ export function createMarket(client,busy){
       const el=node('article'),open=node('button',null,'open-card'),heart=node('button',saved.has(r.key)?'♥':'♡','heart');
       heart.setAttribute('aria-label','Избранное · '+r.title);
       heart.onclick=()=>{saved.has(r.key)?saved.delete(r.key):saved.add(r.key);render()};
-      open.append(picture(r),node('strong',r.deal==='Бесплатно'?'Бесплатно':money(r.cost)),node('span',r.title),node('small',r.area+' · '+new Date(r.date).toLocaleDateString('ru-RU')),node('small',r.source+(r.split?' · общее фото поста':'')));
+      open.append(picture(r),node('strong',amount(r)),node('span',r.title),node('small',describeItem(r)),node('small',r.area+' · '+new Date(r.date).toLocaleDateString('ru-RU')),node('small',r.source+(r.split?' · общее фото поста':'')));
       open.onclick=()=>detail(r);
-      el.append(open,heart);
+      el.append(open,heart,editButton(r));
       if(r.cost&&r.deal==='Продажа'){
         const label=node('label'),check=node('input');check.type='checkbox';check.checked=picked.has(r.key);
         check.onchange=()=>{check.checked?picked.add(r.key):picked.delete(r.key);calculate()};
@@ -194,8 +265,8 @@ export function createMarket(client,busy){
   $('reset-market').onclick=reset;
   for(const el of document.querySelectorAll('.filters input,.filters select,#sort,#likes,#pics'))el.oninput=()=>{limit=20;render()};
   tab('account');
-  return {groups:sources,connected(){
-    clean();$('tabs').hidden=false;$('me-tab').textContent='Аккаунт';$('mode').textContent='Telegram · Нячанг';$('sources').hidden=false;$('sources').open=true;$('info').textContent='Загрузка групп…';reset();tab('market');
+  return {groups:sources,connected(account){
+    clean();owner=account;$('tabs').hidden=false;$('me-tab').textContent='Аккаунт';$('mode').textContent='Telegram · Нячанг';$('sources').hidden=false;$('sources').open=true;$('info').textContent='Загрузка групп…';reset();tab('market');
   },logout(){
     clean();$('tabs').hidden=true;$('sources').hidden=true;$('info').textContent='';reset();tab('account');
   }};

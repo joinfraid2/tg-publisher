@@ -127,3 +127,8 @@ main{max-width:1430px}
 #marked{margin:14px 0 6px;color:var(--green)}
 #choices{margin-bottom:12px;overflow-wrap:anywhere}
 @media(max-width:740px){.source-fields{grid-template-columns:1fr;gap:0}}
+.correct{display:block;background:transparent;border:none;color:var(--green);font-size:.86rem;padding:5px 13px;text-align:left}
+#fix{overflow-wrap:anywhere}
+#fix p{color:var(--muted)}
+#fix-name{max-height:6em;overflow:auto}
+#tiles .open-card strong{font-size:clamp(.95rem,1.35vw,1.2rem);white-space:normal;overflow-wrap:anywhere}

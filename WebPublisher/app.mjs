@@ -184,7 +184,7 @@ async function signIn(event) {
     login.hidden = true;
     $('account-title').textContent='Аккаунт Telegram';
     $("connected").hidden = false;
-    market.connected();
+    market.connected(String(account.id));
     $("account-name").textContent = [account.firstName, account.lastName].filter(Boolean).join(" ") || "Личный аккаунт";
     await loadLocal();
     await loadGroups();

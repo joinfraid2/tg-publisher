@@ -5,12 +5,12 @@ export const types = {
   'Мебель': /стол|стул|стуль|шкаф|диван|кроват|кресл/i,
   'Электроника': /телефон|ноутбук|айфон|iphone|samsung|наушник|монитор|планшет/i,
   'Спорт': /велосипед|ракетк|гантел|бадминтон|бегов[а-яё]+[\s-]+дорожк|тренаж[её]р|тредмил|treadmill|walking[ -]?pad|велостанок|эллипсоид|степпер/i,
-  'Жильё': /квартир|студи[яию]|апартамент|вилл[аыу]/i
+  'Жильё': /квартир|студи[яию]|апартамент|вилл[аыу]|жиль[еёяю]|комнат[ауые]|кондоминиум|кондо(?![а-я])|(?:^|[^а-я])дом(?:а|ик)?(?![а-я])/i
 };
 // Prefer the first named item over amenities, contact details and pickup locations.
 function category(line) {
   const text=line.replace(/(?:самовывоз|забрать|забирать|доставка)[^\n.!?]*/gi,' ')
-    .replace(/(?:^|\s)(?:для|из|в|по)\s+(?:квартир[а-я]*|студи[иью]|апартамент[а-я]*|вилл[а-я]*)(?![а-я])/gi,' ')
+    .replace(/(?:^|\s)(?:для|из|в|по)\s+(?:квартир[а-я]*|студи[иью]|апартамент[а-я]*|вилл[а-я]*|дома?|комнат[а-я]*)(?![а-я])/gi,' ')
     .replace(/телефон\s*(?::|для связи|\+?\d{5,})/gi,' ');
   let best='Прочее', first=Infinity;
   for(const [name,pattern] of Object.entries(types)){
@@ -30,21 +30,66 @@ export function price(text) {
   }
   return nums.size===1?[...nums][0]:null;
 }
-export function parse(post) {
+export const subtypes={
+  'Квартиры':/квартир/i,'Студии':/студи[яию]/i,'Апартаменты':/апартамент/i,
+  'Дома':/(?:^|[^а-я])дом(?:а|ик)?(?![а-я])/i,'Виллы':/вилл[аыу]/i,
+  'Комнаты':/(?:^|[^а-я])комнат[ауые]/i,'Кондоминиумы':/кондо/i
+};
+const transfer=/переуступ|переда(?:ю|м|дим|ём|ем)\s+(?:договор|контракт|аренд)|(?:ищу|ищем|нужна)\s+(?:себе\s+)?замен[ау]/i;
+const wanted=/^(?:куплю|ищу|ищем|купим|сниму|снимем|нужен|нужна|нужно|возьму в аренду)(?![а-я])/i;
+const rent=/аренд|сдам|сдаю|сда[её]тся|сда[её]м|прокат|освобожда[её]тся|освободится|посуточно/i;
+const sale=/прода[мюеё]|продаж|распрода/i;
+const free=/даром|бесплатно|за спасибо/i;
+function classify(text){
+  const s=text.replace(/^[^a-zа-яё]+/i,'');
+  const categoryName=category(s);
+  const pass=transfer.test(s)&&(!/замен[ау]/i.test(s)||types['Жильё'].test(s)||/аренд|контракт|договор|переуступ/i.test(s));
+  const cat=pass&&categoryName==='Прочее'&&(/контракт|аренд|договор/i.test(s)||types['Жильё'].test(s))&&!/байк|скутер|авто/i.test(s)?'Жильё':categoryName;
+  const deal=pass?'Переуступка':wanted.test(s)?'Спрос':
+    /^прода[мюеё]/i.test(s)?'Продажа':rent.test(s)?'Аренда':free.test(s)&&!price(s)?'Бесплатно':'Продажа';
+  return {cat,deal};
+}
+function rentAmounts(text,pass){
+  const sums={monthly:new Set(),deposit:new Set(),fee:new Set()};
+  const chunks=text.replace(/(\d[\d .,]*\s*(?:млн|тыс|к|k|₫|vnd))[ \t]+за переуступку(?![ \t:—-]*\d)/gi,'за переуступку $1').split(/[;\n]+|,(?!\d)|(?=\s+(?:депозит|залог|аренда|за переуступку|переуступка\s*[:—-]|комиссия|электричество|вода|стоимость переуступки))/i);
+  for(const raw of chunks){
+    const part=raw.trim();
+    const n=price(part);
+    if(!n||/сутк|в день|за день|недел|электр|коммунал|вода|квт|интернет|парковк|комисси/i.test(part))continue;
+    const field=/депозит|залог|deposit/i.test(part)?'deposit':
+      /за переуступку|(?:цена|плата|стоимость) переуступки|переуступка\s*[:—-]|за передачу/i.test(part)&&!/месяц|\/мес/i.test(part)?'fee':
+      /месяц|\/\s*мес|ежемесяч|month|аренда\s*[:—-]?\s*\d/i.test(part)||!pass?'monthly':null;
+    if(field)sums[field].add(n);
+  }
+  return Object.fromEntries(Object.entries(sums).map(([k,v])=>[k,v.size===1?[...v][0]:null]));
+}
+export function adjusted(item,fix={}){
+  const cat=fix.cat||item.autoCat,deal=fix.deal||item.autoDeal;
+  const housing=cat==='Жильё';
+  const subtype=housing?Object.keys(subtypes).find(k=>subtypes[k].test(item.line))||'Другое':'';
+  const rental=deal==='Переуступка'||(housing&&deal==='Аренда');
+  const parts=rental?rentAmounts(item.line,deal==='Переуступка'):{monthly:null,deposit:null,fee:null};
+  const cost=deal==='Бесплатно'?0:rental?parts.monthly:price(item.line);
+  return {...item,cat,deal,subtype,rental,cost,...parts,edited:cat!==item.autoCat||deal!==item.autoDeal};
+}
+export function parse(post){
   const s=post.text.trim();
-  if(!s||/^(?:куплю|ищу|ищем|купим|сниму|нужен|нужна)|продано|сдана/i.test(s))return [];
+  if(!s||/(?:^|[^а-я])(?:продано|сдана|сдано|неактуально)(?![а-я])/i.test(s))return [];
   const area=['Север','Центр','Юг'].find(a=>new RegExp('(?:^|[^а-я])'+a,'i').test(s))||'Район не указан';
+  const main=classify(s);
   const lines=s.split(/[\n;]+/).map(x=>x.trim()).filter(Boolean);
-  const split=lines.filter(l=>price(l)).length>1;
-  return (split?lines:[s]).flatMap(line=>{
-    const cat=category(line);
-    const cost=price(line);
-    const deal=/аренд|сдам|сдаю|прокат/i.test(s)?'Аренда':/даром|бесплатно/i.test(line)&&!cost?'Бесплатно':'Продажа';
-    if(!cost&&(split||!/прода[мюе]|распрода|отдам|даром|бесплатно|сдам|сдаю/i.test(line)))return [];
+  const products=lines.filter(l=>price(l)&&category(l)!=='Прочее'&&!/депозит|залог|комисси/i.test(l));
+  const split=main.cat!=='Жильё'&&main.deal!=='Переуступка'&&products.length>1;
+  return (split?lines:[s]).flatMap((line,index)=>{
+    const {cat,deal}=split?classify(line):main;
+    if(!price(line)&&(split||(!sale.test(line)&&!rent.test(line)&&!free.test(line)&&!transfer.test(line)&&!(deal==='Спрос'&&cat!=='Прочее')&&!/отдам/i.test(line))))return [];
+    if(deal==='Спрос'&&cat==='Прочее'&&!/куплю|сниму/i.test(line))return [];
     const title=line.split('\n')[0].replace(/^прода[мю]\s+/i,'').slice(0,110);
-    return [{...post,title,cat,area,cost,deal,split,key:[post.author||post.source,line.toLowerCase().replace(/[^а-яa-z0-9]/g,''),cost].join('|')}];
+    const key=JSON.stringify([String(post.author||post.source),line.toLowerCase().replace(/\s+/g,' ').trim()]);
+    return [adjusted({...post,title,line,autoCat:cat,autoDeal:deal,area,split,key,index})];
   });
 }
+
 export function stats(rows){
   const a=rows.filter(r=>r.deal==='Продажа'&&r.cost>0).map(r=>r.cost).sort((x,y)=>x-y);
   const n=a.length;
