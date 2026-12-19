@@ -1,3 +1,6 @@
+import {blank,match,combine,fetchFeed,ageLimit} from './catalog.mjs';
+import {openStorage,accountStorage} from './storage.mjs';
+import {beginProgress,clearProgress,loading} from "./progress.mjs";
 import {parse,stats,types,adjusted,subtypes} from './pricing.mjs';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
@@ -50,12 +53,131 @@ export function createMarket(client,busy){
   $('cancel-fix').onclick=()=>$('fix').close();
   function amount(r){
     if(r.deal==='Бесплатно')return 'Бесплатно';
+    if(r.prices?.length>1)return r.prices.map(n=>n>=1e6&&n%10000===0?String(n/1e6).replace('.',',')+' млн ₫':money(n)).join(' · ');
     if(r.rental)return r.cost?money(r.cost)+' / мес.':'Аренда не уточнена';
     return money(r.cost);
   }
   function describeItem(r){
     return [r.cat,r.subtype,r.deal,r.edited?'исправлено':''].filter(Boolean).join(' · ');
   }
+  let state=blank(),store,ticker,ready=false;
+  const filterIds=['kind','area','deal','subtype','term','period','low','high','sort'];
+  const checked=()=>[...$('choices').querySelectorAll(':checked')].map(x=>x.value);
+  function filters(){
+    const f=Object.fromEntries(filterIds.map(k=>[k,value(k)]));
+    return {...f,pics:$('pics').checked,likes:$('likes').checked};
+  }
+  function apply(f){
+    for(const k of filterIds)if(f[k]!=null)$(k).value=f[k];
+    $('pics').checked=!!f.pics;$('likes').checked=!!f.likes;
+    picked.clear();limit=20;render();
+  }
+  function persist(data=false){
+    if(!ready||!owner)return;
+    state.filters=filters();state.saved=[...saved];state.depth=value('depth');
+    state.ids=checked();state.folder=value('finder-folder');state.interval=value('interval-find');
+    const {feeds,...prefs}=state;
+    if(!store)return;
+    const current=owner;
+    const failed=()=>{if(owner===current)$('cache-note').textContent='Не удалось записать данные. Проверьте свободное место и настройки браузера.'};
+    store.put('finder-prefs',prefs).catch(failed);
+    if(data)store.put('finder-feeds',feeds).catch(failed);
+  }
+  async function restore(account){
+    const current=String(account);
+    try{
+      const db=await openStorage();
+      const local=accountStorage(db,current);
+      const [prefs,feeds]=await Promise.all([local.get('finder-prefs'),local.get('finder-feeds')]);
+      if(owner!==current)return;
+      store=local;
+      state={...blank(),...prefs,feeds:feeds||{}};
+      for(const k of state.saved)saved.add(k);
+      $('depth').value=state.depth;
+      $('interval-find').value=state.interval;
+      apply(state.filters);
+    }catch{
+      if(owner===current)$('cache-note').textContent='Локальное хранилище недоступно. Поиск работает только в этой вкладке.';
+    }
+  }
+  function schedule(){
+    clearInterval(ticker);
+    const mins=Number(value('interval-find'));
+    if([5,15,30,60].includes(mins))ticker=setInterval(()=>{
+      if(ready&&owner&&!busy()&&!loading()&&checked().length&&Date.now()>=until&&!document.querySelector('dialog[open]'))sync(false);
+    },mins*60000);
+  }
+  function button(label,action){
+    const b=node('button',label);b.onclick=action;return b;
+  }
+  function subscriptions(){
+    $('watch-list').replaceChildren();$('inbox').replaceChildren();
+    for(const f of state.watches){
+      const d=node('div',null,'row watch');
+      d.append(button([f.term,f.kind,f.subtype,f.deal,f.area,f.low?'от '+f.low:'',f.high?'до '+f.high:'',f.period+' дн.',f.pics?'с фото':''].filter(Boolean).join(' · '),()=>{apply(f);persist()}),
+        button('Удалить',()=>{state.watches=state.watches.filter(x=>x!==f);persist();subscriptions()}));
+      $('watch-list').append(d);
+    }
+    state.inbox=state.inbox.filter(k=>rows.some(r=>r.key===k));
+    $('badge').textContent=state.inbox.length?' · Новых: '+state.inbox.length:'';
+    $('read-all').hidden=!state.inbox.length;
+    for(const key of state.inbox){
+      const item=rows.find(r=>r.key===key);
+      $('inbox').append(button('Новое · '+item.title.slice(0,64),()=>detail(item)));
+    }
+    $('notify').textContent=state.notify?'Отключить уведомления браузера':'Включить уведомления браузера';
+  }
+  $('subscribe').onclick=()=>{
+    const f={...filters(),likes:false,sort:''};
+    if(!state.watches.some(x=>JSON.stringify(x)===JSON.stringify(f)))state.watches.push(f);
+    subscriptions();persist();
+  };
+  $('notify').onclick=async()=>{
+    const current=owner;
+    if(!state.notify){
+      try{
+        if(!window.Notification||await Notification.requestPermission()!=='granted')throw Error();
+        if(current!==owner)return;
+        state.notify=true;
+      }catch{alert('Системные уведомления недоступны. Новинки останутся в разделе подписок.');return}
+    }else state.notify=false;
+    subscriptions();persist();
+  };
+  $('read-all').onclick=()=>{state.inbox=[];subscriptions();persist()};
+  $('interval-find').onchange=()=>{schedule();persist()};
+  $('erase-catalog').onclick=()=>{
+    if(loading()||!confirm('Удалить объявления, историю цен, избранное, подписки и настройки поиска этого аккаунта? Ручные исправления сохранятся.'))return;
+    state=blank();saved.clear();rows=[];clearInterval(ticker);
+    for(const url of media.values())URL.revokeObjectURL(url);
+    media.clear();photoRequests.clear();$('detail-content').replaceChildren();
+    $('depth').value='300';$('interval-find').value='0';$('finder-folder').value='';$('finder-name').value='';
+    for(const c of $('choices').querySelectorAll('input'))c.checked=false;
+    reset();filterGroups();subscriptions();persist(true);
+    $('info').textContent='Локальная база очищена.';
+  };
+  async function rebuild(ids,gen,fresh=new Set()){
+    const all=ids.flatMap(g=>state.feeds[g]?.items||[]).filter(r=>r.date>Date.now()-ageLimit);
+    const next=[],news=[];
+    const merged=combine(all);
+    for(const record of merged){
+      if(gen!==version)return;
+      const item=await identify(record,owner);
+      if(gen!==version)return;
+      if(item.aliases.some(k=>saved.has(k)))saved.add(item.key);
+      next.push(item);
+      if(next.length%100===0&&loading())$('load-note').textContent='Обработано объявлений: '+next.length+' из '+merged.length;
+      if(fresh.has(item.pid)&&item.aliases.every(k=>!priorKeys.has(k))&&state.watches.some(f=>match(item,f)))news.push(item.key);
+    }
+    rows=next;priorKeys=new Set(rows.flatMap(r=>r.aliases));
+    if(news.length){
+      state.inbox=[...new Set([...news.reverse(),...state.inbox])].slice(0,50);
+      if(state.notify&&window.Notification?.permission==='granted'){
+        try{new Notification('TG Market Assistant',{body:'Новых совпадений: '+news.length})}catch{}
+      }
+    }
+    subscriptions();render();
+  }
+  let priorKeys=new Set();
   function tab(id){
     for(const name of ['account','market','workspace'])$(name).hidden=name!==id;
     for(const [key,on] of [['find-tab',id==='market'],['sell-tab',['workspace'].includes(id)],['me-tab',id==='account']])$(key).classList.toggle('primary',on);
@@ -72,6 +194,10 @@ export function createMarket(client,busy){
     picked.clear();limit=20;render();
   }
   function clean(){
+    clearProgress();ready=false;clearInterval(ticker);store=null;state=blank();priorKeys.clear();photoRequests.clear();
+    $('sources').querySelectorAll('input,select,#mark-shown,#clear-all').forEach(x=>x.disabled=false);
+    $('refresh-all').disabled=false;$('cache-note').textContent='';$('interval-find').value='0';$('depth').value='300';
+    $('watch-list').replaceChildren();$('inbox').replaceChildren();$('badge').textContent='';
     version++;owner='';$('fix').close();visible=[];folders=[];$('finder-folder').replaceChildren(new Option('Все группы',''));$('finder-name').value='';$('marked').textContent='';saved.clear();picked.clear();rows=[];groups=[];until=0;
     for(const url of media.values())URL.revokeObjectURL(url);
     media.clear();$('details').close();$('detail-content').replaceChildren();$('choices').replaceChildren();$('sync').disabled=false;
@@ -102,12 +228,12 @@ export function createMarket(client,busy){
     filterGroups();
   };
   $('reload-find').onclick=()=>$('reload').click();
-  function sources(list,available=[]){
+  async function sources(list,available=[]){
     folders=available;
-    const prior=value('finder-folder');
+    const prior=ready?value('finder-folder'):state.folder;
     $('finder-folder').replaceChildren(new Option('Все группы',''),...folders.map(f=>new Option(f.title,f.id)));
     if(folders.some(f=>f.id===prior))$('finder-folder').value=prior;
-    const ids=new Set([...$('choices').querySelectorAll(':checked')].map(x=>x.value));
+    const ids=new Set(ready?checked():state.ids);
     groups=list;
     $('choices').replaceChildren();
     for(const g of list){
@@ -115,79 +241,123 @@ export function createMarket(client,busy){
       l.append(c,' '+g.title);$('choices').append(l);
     }
     filterGroups();
-    $('info').textContent=list.length?'До 30 дней истории. Загрузятся все отмеченные группы, включая скрытые фильтром.':'Доступных групп нет.';
+    for(const [id,feed] of Object.entries(state.feeds)){
+      if(!groups.some(g=>g.id===id))delete state.feeds[id];
+      else feed.items=feed.items.filter(r=>r.date>Date.now()-ageLimit);
+    }
+    ready=true;schedule();
+    await rebuild(checked(),version);
+    if(!ready)return;
+    persist(true);
+    if(rows.length)$('sources').open=false;
+    $('info').textContent=rows.length?'Из локальной базы: '+rows.length+' · Откройте «Группы для поиска», чтобы обновить.':list.length?'До 30 дней истории. Загрузятся все отмеченные группы, включая скрытые фильтром.':'Доступных групп нет.';
   }
-  $('sync').onclick=async()=>{
-    const ids=new Set([...$('choices').querySelectorAll(':checked')].map(x=>x.value));
-    const chosen=groups.filter(g=>ids.has(g.id));
+  $('sync').onclick=()=>sync(false);
+  $('refresh-all').onclick=()=>sync(true);
+  async function sync(full){
+    if(loading()||!ready)return;
+    const ids=checked(),chosen=groups.filter(g=>ids.includes(g.id));
     if(!chosen.length){$('info').textContent='Сначала выберите группы.';return}
     if(busy()||Date.now()<until){$('info').textContent=busy()?'Дождитесь окончания публикации.':'Пауза Telegram до '+new Date(until).toLocaleTimeString();return}
-    const depth=Number(value("depth")),gen=++version,found=new Map(),api=client();
-    $('sync').disabled=true;
-    let errors=0,total=0;
+    const depth=Number(value('depth')),gen=++version,api=client(),fresh=new Set();
+    const progress=beginProgress('Загружаем объявления');
+    $('sources').querySelectorAll('input,select,#mark-shown,#clear-all').forEach(x=>x.disabled=true);
+    $('info').textContent='Загружаем объявления…';
+    $('sync').textContent='Идёт загрузка…';
+    $('refresh-all').disabled=true;
+    let completed=0,successful=0,total=0,more=false;
+    const report=g=>progress.update('Группа '+(completed+1)+' из '+chosen.length,g.title+' · Проверено сообщений: '+total,completed,chosen.length);
     try{
+      priorKeys=new Set(Object.values(state.feeds).flatMap(g=>g.items.map(r=>r.key)));
       for(const g of chosen){
         if(gen!==version)return;
-        $('info').textContent='Загружаем · '+g.title;
-        const albums=new Map();
+        report(g);
+        const old=state.feeds[g.id];
         try{
-          for await(const m of api.iterMessages(g.peer,{limit:depth,waitTime:1})){
-            if(gen!==version)return;
-            if(m.date*1000<Date.now()-30*86400000)break;
+          const result=await fetchFeed(api,g,old,depth,full,()=>{
+            if(gen!==version)return false;
             total++;
-            if(m.noforwards)continue;
-            const id=String(m.groupedId??m.id);
-            if(!albums.has(id))albums.set(id,{photos:[],source:g.title,text:'',date:m.date*1000,author:m.senderId?.toString()||g.id});
-            const post=albums.get(id);
-            if(m.photo)post.photos.unshift(m);
-            if(m.message){post.text=m.message;post.link=g.supergroup?'https://t.me/c/'+g.raw.slice(1)+'/'+m.id:null}
-          }
+            if(total===1||total%20===0)report(g);
+            return true;
+          });
+          if(gen!==version)return;
+          if(old?.cursor)for(const item of result.items)if(item.mid>old.cursor)fresh.add(item.pid);
+          state.feeds[g.id]=result;
+          more||=result.more;
+          successful++;
         }catch(e){
           if(gen!==version)return;
-          errors++;
           if(e.seconds){until=Date.now()+e.seconds*1000;break}
         }
-        for(const p of albums.values())for(const item of parse(p)){
-          if(!found.has(item.key)||found.get(item.key).date<item.date)found.set(item.key,item);
-        }
+        completed++;
       }
       if(gen!==version)return;
-      for(const url of media.values())URL.revokeObjectURL(url);
-      media.clear();
-      const updated=[];
-      for(const item of found.values()){
-        if(gen!==version)return;
-        updated.push(await identify(item,owner));
-      }
+      progress.update('Обрабатываем объявления','Проверено сообщений: '+total);
+      $('fix').close();$('details').close();
+      limit=20;
+      await rebuild(ids,gen,fresh);
       if(gen!==version)return;
-      $('fix').close();$('details').close();rows=updated;picked.clear();limit=20;
-      $('info').textContent='Проверено сообщений: '+total+' · ошибок групп: '+errors+(until>Date.now()?' · пауза до '+new Date(until).toLocaleTimeString():'');
-      if(!errors)$('sources').open=false;
-      render();
-    }finally{if(gen===version)$('sync').disabled=false}
-  };
+      persist(true);
+      const warning=successful!==chosen.length;
+      const note='Групп: '+successful+' из '+chosen.length+' · Проверено сообщений: '+total+' · В базе по выборке: '+rows.length+
+        (until>Date.now()?' · Пауза до '+new Date(until).toLocaleTimeString():'')+
+        (more?' · Достигнут лимит. Обновите ещё раз.':'')+(warning?' · Показаны и ранее сохранённые данные.':'');
+      $('info').textContent=note;
+      if(!warning)$('sources').open=false;
+      progress.finish(warning?'Загрузка с пропусками':'Объявления загружены',note,warning);
+    }catch{
+      if(gen!==version)return;
+      $('info').textContent='Загрузка прервалась. Повторите попытку.';
+      progress.finish('Не удалось завершить загрузку',$('info').textContent,true);
+    }finally{if(gen===version){
+      $('sources').querySelectorAll('input,select,#mark-shown,#clear-all').forEach(x=>x.disabled=false);
+      filterGroups();$('refresh-all').disabled=false;
+    }}
+  }
   let chain=Promise.resolve();
+  const photoRequests=new Map();
   function picture(item,index=0){
-    const photo=item.photos?.[index],box=node('div',null,'cover');
-    if(!photo)box.textContent='Нет фото';
-    else{
-      const gen=version;
-      box.textContent='Загрузка…';
-      chain=chain.then(async()=>{
-        if(gen!==version||!box.isConnected)return;
-        if(!media.has(photo)){
-          if(Date.now()<until){box.textContent='Пауза Telegram';return}
-          const sizes=(photo.photo?.sizes||[]).filter(s=>s.w>0).sort((a,b)=>a.w-b.w);
-          const thumb=sizes.find(s=>s.w>=320)??sizes.at(-1);
-          const data=await client().downloadMedia(photo,{thumb});
+    const mid=item.photos?.[index],box=node('div',null,'cover');
+    if(!mid){box.textContent='Нет фото';return box}
+    const gen=version,key=item.gid+':'+mid;
+    box.textContent='Загрузка…';
+    chain=chain.then(async()=>{
+      if(gen!==version||!box.isConnected)return;
+      if(!media.has(key)){
+        if(Date.now()<until){box.textContent='Пауза Telegram';return}
+        const g=groups.find(g=>g.id===item.gid);
+        if(!g)throw Error();
+        let album=photoRequests.get(item.pid);
+        if(!album){
+          album=await client().getMessages(g.peer,{ids:item.photos});
           if(gen!==version)return;
-          if(!data?.length)throw Error();
-          media.set(photo,URL.createObjectURL(new Blob([data],{type:'image/jpeg'})));
+          if(photoRequests.size>=80)photoRequests.delete(photoRequests.keys().next().value);
+          photoRequests.set(item.pid,album);
         }
-        const img=node('img');img.alt=item.title;img.src=media.get(photo);box.replaceChildren(img);
-      }).catch(e=>{if(gen===version&&e.seconds)until=Date.now()+e.seconds*1000;box.textContent='Фото недоступно'});
-    }
+        const photo=album.find(m=>m?.id===mid);
+        if(!photo?.photo||photo.noforwards)throw Error();
+        const sizes=(photo.photo.sizes||[]).filter(s=>s.w>0).sort((a,b)=>a.w-b.w);
+        const thumb=sizes.find(s=>s.w>=320)??sizes.at(-1);
+        const data=await client().downloadMedia(photo,{thumb});
+        if(gen!==version)return;
+        if(!data?.length)throw Error();
+        if(media.size>=200){const oldest=media.keys().next().value;URL.revokeObjectURL(media.get(oldest));media.delete(oldest)}
+        media.set(key,URL.createObjectURL(new Blob([data],{type:'image/jpeg'})));
+      }
+      const img=node('img');img.alt=item.split?'Общий альбом':item.title;img.src=media.get(key);box.replaceChildren(img);
+    }).catch(e=>{if(gen===version&&e.seconds)until=Date.now()+e.seconds*1000;box.textContent='Фото недоступно'});
     return box;
+  }
+  function cover(item){
+    if(!item.split||!item.photos?.length)return picture(item);
+    const collage=node('div',null,'album-grid');
+    for(let i=0;i<Math.min(4,item.photos.length);i++)collage.append(picture(item,i));
+    collage.append(node('b','Общий пост · фото: '+item.photos.length));
+    return collage;
+  }
+  function change(item){
+    const previous=item.history?.at(-2)?.cost;
+    return previous&&item.cost&&previous!==item.cost&&!item.edited?(item.cost<previous?'↓ ':'↑ ')+'Было '+money(previous):'';
   }
   function detail(item){
     const content=$('detail-content');
@@ -196,6 +366,10 @@ export function createMarket(client,busy){
       let i=0;const b=node('button','Следующее фото · 1 / '+item.photos.length);
       b.onclick=()=>{i=(i+1)%item.photos.length;content.querySelector(".cover").replaceWith(picture(item,i));b.textContent='Следующее фото · '+(i+1)+' / '+item.photos.length};content.append(b);
     }
+    if(item.prices?.length>1)content.append(node('p','В посте несколько сумм. Проверьте их в тексте. В медиану они не включены.'));
+    if(item.split)content.append(node('p',item.line));
+    if(item.split)content.append(node('p','Фото относятся ко всему посту. Продавец перечислил несколько товаров.'));
+    if(item.history?.length>1&&!item.edited)content.append(node('p','История цен\n'+item.history.map(h=>new Date(h.date).toLocaleDateString('ru-RU')+' · '+money(h.cost)).join('\n')));
     if(item.deposit)content.append(node('p','Депозит · '+money(item.deposit)));
     if(item.fee)content.append(node('p','Плата за переуступку · '+money(item.fee)));
     content.append(editButton(item));
@@ -234,10 +408,11 @@ export function createMarket(client,busy){
     };
   }
   function render(){
-    const q=value('term').trim().toLowerCase(),a=Number(value('low')),b=Number(value('high'));
+
     $('sub-label').hidden=value('kind')!=='Жильё';
     if($('sub-label').hidden)$('subtype').value='';
-    visible=rows.filter(r=>(!value('subtype')||r.subtype===value('subtype'))&&(!q||(r.split?r.title:r.text).toLowerCase().includes(q))&&(!value('kind')||value('kind')===r.cat)&&(!value('area')||value('area')===r.area)&&value('deal')===r.deal&&(!a||r.cost>=a)&&(!b||r.cost&&r.cost<=b)&&Date.now()-r.date<=Number(value('period'))*86400000&&(!$('likes').checked||saved.has(r.key))&&(!$('pics').checked||r.photos?.length));
+    const f=filters();
+    visible=rows.filter(r=>match(r,f)&&(!f.likes||saved.has(r.key)));
     const sort=$('sort').selectedIndex;
     visible.sort((a,b)=>!sort?b.date-a.date:!a.cost?1:!b.cost?-1:(a.cost-b.cost)*(sort===1?1:-1));
     for(const key of picked)if(!visible.some(r=>r.key===key))picked.delete(key);
@@ -247,8 +422,9 @@ export function createMarket(client,busy){
     for(const r of visible.slice(0,limit)){
       const el=node('article'),open=node('button',null,'open-card'),heart=node('button',saved.has(r.key)?'♥':'♡','heart');
       heart.setAttribute('aria-label','Избранное · '+r.title);
-      heart.onclick=()=>{saved.has(r.key)?saved.delete(r.key):saved.add(r.key);render()};
-      open.append(picture(r),node('strong',amount(r)),node('span',r.title),node('small',describeItem(r)),node('small',r.area+' · '+new Date(r.date).toLocaleDateString('ru-RU')),node('small',r.source+(r.split?' · общее фото поста':'')));
+      heart.onclick=()=>{if(saved.has(r.key))for(const k of r.aliases)saved.delete(k);else saved.add(r.key);persist();render()};
+      open.append(cover(r),node('strong',amount(r)),node('span',r.title),node('small',describeItem(r)),node('small',r.area+' · '+new Date(r.date).toLocaleDateString('ru-RU')),node('small',r.source+(r.split?' · общее фото поста':'')));
+      if(change(r))open.append(node('small',change(r),'delta'));
       open.onclick=()=>detail(r);
       el.append(open,heart,editButton(r));
       if(r.cost&&r.deal==='Продажа'){
@@ -262,11 +438,13 @@ export function createMarket(client,busy){
   }
   $('more').onclick=()=>{limit+=20;render()};
   $('uncheck').onclick=()=>{picked.clear();render()};
-  $('reset-market').onclick=reset;
-  for(const el of document.querySelectorAll('.filters input,.filters select,#sort,#likes,#pics'))el.oninput=()=>{limit=20;render()};
+  $('reset-market').onclick=()=>{reset();persist()};
+  $('sources').addEventListener('change',()=>persist());
+  for(const id of ['clear-all','mark-shown'])$(id).addEventListener('click',()=>persist());
+  for(const el of document.querySelectorAll('.filters input,.filters select,#sort,#likes,#pics'))el.oninput=()=>{limit=20;render();persist()};
   tab('account');
-  return {groups:sources,connected(account){
-    clean();owner=account;$('tabs').hidden=false;$('me-tab').textContent='Аккаунт';$('mode').textContent='Telegram · Нячанг';$('sources').hidden=false;$('sources').open=true;$('info').textContent='Загрузка групп…';reset();tab('market');
+  return {groups:sources,async connected(account){
+    clean();owner=String(account);$('tabs').hidden=false;$('me-tab').textContent='Аккаунт';$('mode').textContent='Telegram · Нячанг';$('sources').hidden=false;$('sources').open=true;$('info').textContent='Загрузка групп…';reset();tab('market');await restore(account);
   },logout(){
     clean();$('tabs').hidden=true;$('sources').hidden=true;$('info').textContent='';reset();tab('account');
   }};

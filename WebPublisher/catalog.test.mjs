@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parse,stats} from './pricing.mjs';
+import {combine,match,fetchFeed} from './catalog.mjs';
+const post=(text,id=1,author='A')=>parse({text,author,mid:id,pid:'g:'+id,date:Date.now()});
+test('multiline bike prices',()=>{
+ const rows=post('🏍 Продам байки\nYamaha NVX 155 (2019 год)\nДвигатель 155 см³\nСистема ABS\nПробег 20 000\n💰 Цена: 23 000 000 донгов\n\nSYM Galaxy (Черныш)\n50cc 2020г. (можно без прав)\n10 млн. донгов');
+ assert.deepEqual(rows.map(r=>r.cost),[23000000,10000000]);
+ assert.ok(rows[0].title.startsWith('Yamaha')&&rows[1].title.startsWith('SYM'));
+ assert.equal(match(rows[0],{high:11000000}),false);
+ assert.equal(match(rows[1],{high:11000000}),true);
+});
+test('unassigned prices excluded from median',()=>{
+ const r=post('Продам два байка за 5 и 10 млн');
+ assert.deepEqual(r[0].prices,[5000000,10000000]);assert.equal(stats(r).n,0);
+ assert.ok(!match(r[0],{low:6e6,high:9e6}));
+});
+test('same seller, new price, distinct model and seller',()=>{
+ const items=combine([...post('Продам Yamaha Sirius 50cc 8 млн'),...post('Срочно! Yamaha Sirius 50cc 7 млн',2),...post('Yamaha Sirius 110cc 7 млн',3),...post('Yamaha Sirius 50cc 7 млн',4,'B')]);
+ assert.equal(items.length,3);assert.deepEqual(items.find(r=>r.mid===2).history.map(h=>h.cost),[8000000,7000000]);
+});
+test('five accessories from one post',()=>{
+ const items=post('Кофр Givi новый на 36 литров 1,5 млн\nДержатель для телефона на байк 200к\nПластиковая накладка на приборку 50к\nНовая площадка Givi на байк 150к\nБагажник на топливный бак NVX v3 100к');
+ assert.equal(items.length,5);assert.ok(items.every(r=>r.cat==='Мотоаксессуары'));
+});
+test('incremental cursor, unchanged cache, full edit and deletion',async()=>{
+ let messages=['Yamaha Sirius 8 млн'];let opts;
+ const api={async *iterMessages(peer,o){opts=o;for(const [i,message] of messages.entries())yield {id:i+1,message,date:Date.now()/1000}}};
+ const read=(old,full=false)=>fetchFeed(api,{id:'1'},old,100,full,()=>true);
+ const first=await read();messages.push('Кофр Givi 500к');
+ const next=await read(first);assert.equal(opts.minId,1);assert.equal(next.read,1);
+ assert.equal((await read(next)).read,0);
+ messages=['Yamaha Sirius 7 млн'];const last=await read(next,true);
+ assert.equal(last.items.length,1);assert.equal(last.items[0].previous[0].cost,8000000)
+});
+test('location and generic noun do not establish identity',()=>{
+ assert.equal(combine([...post('Кастрюля 100к, север'),...post('Кастрюля 200к, север',2)]).length,2);
+});
+test('different engine models keep separate prices',()=>{
+ assert.equal(combine([...post('Yamaha NVX 155 23 млн'),...post('Yamaha NVX 125 16 млн',2)]).length,2)
+});
+test('photo ids, not Telegram objects, survive offline storage',async()=>{
+ const api={async *iterMessages(){yield {id:22,groupedId:32n,photo:{},date:Date.now()/1000};yield {id:21,groupedId:32n,photo:{},message:'Кофр Givi 1 млн\nБагажник NVX 100к',date:Date.now()/1000}}};
+ const feed=await fetchFeed(api,{id:'1'},null,100,false,()=>true);
+ assert.equal(feed.items.length,2);assert.deepEqual(feed.items[0].photos,[21,22]);assert.equal(feed.cursor,22);
+});
+test('filter does not match second product in a split post',()=>{
+ const rows=post('Кофр Givi 1 млн\nБагажник NVX 100к');
+ assert.equal(rows.filter(r=>match(r,{term:'багажник'})).length,1)
+});

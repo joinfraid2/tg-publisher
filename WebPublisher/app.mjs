@@ -1,3 +1,4 @@
+import {beginProgress,loading} from "./progress.mjs";
 import {seal,unseal,vault} from "./vault.mjs";
 import { setupGuide } from "./guide.mjs";
 import { createMarket } from "./market.mjs";
@@ -185,7 +186,7 @@ async function activate(attempt){
   $('unlock').hidden=true;
   $('account-title').textContent='Аккаунт Telegram';
   $('connected').hidden=false;
-  market.connected(String(account.id));
+  await market.connected(String(account.id));
   $('account-name').textContent=[account.firstName,account.lastName].filter(Boolean).join(' ')||'Личный аккаунт';
   await loadLocal();
   await loadGroups();
@@ -296,12 +297,15 @@ async function signIn(event) {
 }
 
 async function loadGroups() {
+  if(loading()||!client)return;
+  const progress=beginProgress('Загружаем группы Telegram');
   const current = client;
   $("reload").disabled = true;
   status("Загружаю группы…");
   try {
     const list = [];
     for await (const dialog of current.iterDialogs({})) {
+      if(client!==current)return;
       const entity = dialog.entity;
       if (!dialog.isGroup || !entity || entity.left || entity.deactivated || entity.migratedTo) continue;
       list.push({
@@ -311,20 +315,28 @@ async function loadGroups() {
         archived: Boolean(dialog.archived), unread: Boolean(dialog.unreadCount || dialog.dialog?.unreadMark),
         muted: (dialog.dialog?.notifySettings?.muteUntil ?? 0) > Date.now() / 1000,
       });
+      progress.update('Загружаем группы Telegram','Найдено групп: '+list.length);
     }
+    progress.update('Загружаем папки Telegram','Найдено групп: '+list.length);
+    let folderError=false;
     const dialogFilters = await current.invoke(new Api.messages.GetDialogFilters(), undefined, { timeout: 12000 })
-      .then(response => response.filters ?? []).catch(() => []);
+      .then(response => response.filters ?? []).catch(() => {folderError=true;return []});
     if (client !== current) return;
     groups = list.sort((a, b) => a.title.localeCompare(b.title, "ru"));
     for (const id of selected) if (!groups.some(group => group.id === id)) selected.delete(id);
     availableFolders = groupFolders(dialogFilters, groups);
-    market.groups(groups.filter(g=>!g.protectedContent),availableFolders);
+    await market.groups(groups.filter(g=>!g.protectedContent),availableFolders);
     $("folders").replaceChildren(new Option("Все группы", ""), ...availableFolders.map(
       folder => new Option(folder.title, folder.id)));
     renderGroups();
     status(`Групп загружено: ${groups.length}.`);
+    progress.finish(folderError?'Группы загружены без папок':'Группы загружены', 'Групп: '+groups.length+(folderError?' · Нажмите «Обновить папки», чтобы повторить.':' · Папок: '+availableFolders.length),folderError);
   } catch (error) {
-    if (client === current) status(errorText(error), true);
+    if (client === current) {
+      status(errorText(error), true);
+      $('info').textContent='Не удалось загрузить группы. Нажмите «Обновить папки».';
+      progress.finish('Ошибка загрузки групп',errorText(error),true);
+    }
   } finally {
     $("reload").disabled = Boolean(active);
   }

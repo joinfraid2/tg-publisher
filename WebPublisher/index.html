@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant</title>
+  <title>TG Market Assistant 1.6</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
@@ -18,6 +18,12 @@
       <a class="brand" href="./"><img src="./icon.svg" width="38" height="38" alt="">TG Market Assistant</a>
       <button id="how">Как пользоваться</button><a class="secondary" href="https://github.com/joinfraid2/tg-publisher/releases/latest">Версия для Windows</a>
     </header>
+    <aside id="load-box" hidden aria-label="Ход загрузки">
+      <div class="load-head"><b id="load-title" role="status"></b><button id="load-close" type="button"></button></div>
+      <progress id="load-line" aria-labelledby="load-title"></progress>
+      <div id="load-note"></div>
+      <small id="load-hint"></small>
+    </aside>
     <p id="app-status" class="status" role="status">Загружаю веб-версию…</p>
 
     <dialog id="guide" aria-labelledby="guide-title">
@@ -36,9 +42,9 @@
 <details id="sources" hidden><summary>Группы для поиска</summary><div class="source-fields">
 <label>Папка Telegram<select id="finder-folder"><option value="">Все группы</option></select></label>
 <label>Поиск по группам<input type="search" id="finder-name" placeholder="Название группы"></label>
-<label>Сообщений на группу<select id="depth"><option>100</option><option selected>300</option><option>500</option><option>1000</option><option>2000</option></select></label></div>
+<label>Лимит на группу<select id="depth"><option>100</option><option selected>300</option><option>500</option><option>1000</option><option>2000</option></select></label></div>
 <div class="row"><button id="mark-shown">Выбрать видимые</button><button id="clear-all">Снять все</button><button id="reload-find">Обновить папки</button></div>
-<p id="marked" aria-live="polite"></p><div id="choices"></div><button id="sync" class="primary">Загрузить объявления</button></details>
+<p id="marked" aria-live="polite"></p><div id="choices"></div><button id="sync" class="primary">Обновить объявления</button> <button id="refresh-all">Перечитать историю</button></details>
 <p id="info" role="status">Выберите группы для поиска.</p>
 <div class="filters">
 <label>Название<input id="term" type="search" placeholder="Модель или товар"></label>
@@ -50,6 +56,16 @@
 <label>До, ₫<input id="high" type="number" min="0" placeholder="Без лимита"></label>
 <label>За период<select id="period"><option value="30">30 дней</option><option value="7">7 дней</option><option value="1">Сутки</option></select></label>
 </div>
+<details id="monitor">
+<summary>Обновления и подписки <span id="badge"></span></summary>
+<div class="row"><label>Обновлять автоматически<select id="interval-find"><option value="0">Выключено</option><option value="5">Каждые 5 минут</option><option value="15">Каждые 15 минут</option><option value="30">Каждые 30 минут</option><option value="60">Каждый час</option></select></label>
+<button id="subscribe">Сохранить фильтр и следить</button><button id="notify">Уведомления браузера</button></div>
+<p class="hint">Подписка использует текущие фильтры товара и все отмеченные группы. Уведомления приходят при обновлении, пока вкладка открыта и разблокирована. В фоне возможны задержки.</p>
+<div id="watch-list"></div><div id="inbox"></div><button id="read-all" hidden>Очистить уведомления</button>
+<p class="hint">Первая загрузка группы создаёт базу без оповещений. В этом браузере без шифрования хранятся тексты объявлений за 30 дней, история цен и настройки поиска. Фото загружаются по запросу. Для проверки правок и удалений используйте «Перечитать историю» в разделе групп.</p>
+<button id="erase-catalog">Удалить локальную базу и настройки поиска</button>
+</details>
+<p id="cache-note" role="status"></p>
 <section class="analysis">
 <div><small id="basis"></small><strong id="median"></strong><span id="range"></span></div>
 <div><small id="tip"></small><div class="row"><button id="uncheck">Снять отметки</button><button class="primary" id="transfer">В черновик →</button></div></div>
