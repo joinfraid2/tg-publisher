@@ -123,3 +123,7 @@ main{max-width:1430px}
 #dots [aria-current=true]:after{background:var(--green);width:20px}
 #how{margin-left:auto}
 @media(max-width:650px){.guide-grid{display:block;margin:12px 0}#diagram{display:none}#dots{order:-1;width:100%;justify-content:center}#guide-body,#guide-note{font-size:14px}.guide-nav{margin-top:10px;gap:4px}#how{margin-left:0}.guide-nav button{font-size:14px;padding:8px}}
+.source-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+#marked{margin:14px 0 6px;color:var(--green)}
+#choices{margin-bottom:12px;overflow-wrap:anywhere}
+@media(max-width:740px){.source-fields{grid-template-columns:1fr;gap:0}}

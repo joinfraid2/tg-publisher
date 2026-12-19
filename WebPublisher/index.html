@@ -32,7 +32,12 @@
 <nav id="tabs" class="row tabs" hidden><button id="find-tab">Объявления</button><button id="sell-tab">Публикация</button><button id="me-tab">Вход</button></nav>
 <section id="market" hidden>
 <div class="row spread"><h1>Объявления</h1><span id="mode">Telegram · Нячанг</span></div>
-<details id="sources" hidden><summary>Группы для поиска</summary><div id="choices"></div><button id="sync" class="primary">Загрузить объявления</button></details>
+<details id="sources" hidden><summary>Группы для поиска</summary><div class="source-fields">
+<label>Папка Telegram<select id="finder-folder"><option value="">Все группы</option></select></label>
+<label>Поиск по группам<input type="search" id="finder-name" placeholder="Название группы"></label>
+<label>Сообщений на группу<select id="depth"><option>100</option><option selected>300</option><option>500</option><option>1000</option><option>2000</option></select></label></div>
+<div class="row"><button id="mark-shown">Выбрать видимые</button><button id="clear-all">Снять все</button><button id="reload-find">Обновить папки</button></div>
+<p id="marked" aria-live="polite"></p><div id="choices"></div><button id="sync" class="primary">Загрузить объявления</button></details>
 <p id="info" role="status">Выберите группы для поиска.</p>
 <div class="filters">
 <label>Название<input id="term" type="search" placeholder="Модель или товар"></label>

@@ -217,9 +217,9 @@ async function loadGroups() {
       .then(response => response.filters ?? []).catch(() => []);
     if (client !== current) return;
     groups = list.sort((a, b) => a.title.localeCompare(b.title, "ru"));
-    market.groups(groups.filter(g=>!g.protectedContent));
     for (const id of selected) if (!groups.some(group => group.id === id)) selected.delete(id);
     availableFolders = groupFolders(dialogFilters, groups);
+    market.groups(groups.filter(g=>!g.protectedContent),availableFolders);
     $("folders").replaceChildren(new Option("Все группы", ""), ...availableFolders.map(
       folder => new Option(folder.title, folder.id)));
     renderGroups();

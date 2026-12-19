@@ -22,11 +22,41 @@ export function createMarket(client,busy){
     picked.clear();limit=20;render();
   }
   function clean(){
-    version++;saved.clear();picked.clear();rows=[];groups=[];until=0;
+    version++;folders=[];$('finder-folder').replaceChildren(new Option('Все группы',''));$('finder-name').value='';$('marked').textContent='';saved.clear();picked.clear();rows=[];groups=[];until=0;
     for(const url of media.values())URL.revokeObjectURL(url);
     media.clear();$('details').close();$('detail-content').replaceChildren();$('choices').replaceChildren();$('sync').disabled=false;
   }
-  function sources(list){
+  let folders=[];
+  function filterGroups(){
+    const folder=folders.find(f=>f.id===value('finder-folder'));
+    const query=value('finder-name').toLowerCase().trim();
+    let all=0,hidden=0,count=0;
+    for(const box of $('choices').querySelectorAll('input')){
+      const label=box.parentElement;
+      label.hidden=Boolean((folder&&!folder.ids.has(box.value))||!label.textContent.toLowerCase().includes(query));
+      if(!label.hidden)count++;
+      if(box.checked){all++;if(label.hidden)hidden++}
+    }
+    $('marked').textContent='Показано: '+count+' · Выбрано для загрузки: '+all+(hidden?' · Из них скрыто фильтром: '+hidden:'');
+    $('mark-shown').disabled=!count;
+  }
+  $('finder-folder').onchange=filterGroups;
+  $('finder-name').oninput=filterGroups;
+  $('choices').onchange=filterGroups;
+  $('mark-shown').onclick=()=>{
+    for(const box of $('choices').querySelectorAll('input'))if(!box.parentElement.hidden)box.checked=true;
+    filterGroups();
+  };
+  $('clear-all').onclick=()=>{
+    for(const box of $('choices').querySelectorAll('input'))box.checked=false;
+    filterGroups();
+  };
+  $('reload-find').onclick=()=>$('reload').click();
+  function sources(list,available=[]){
+    folders=available;
+    const prior=value('finder-folder');
+    $('finder-folder').replaceChildren(new Option('Все группы',''),...folders.map(f=>new Option(f.title,f.id)));
+    if(folders.some(f=>f.id===prior))$('finder-folder').value=prior;
     const ids=new Set([...$('choices').querySelectorAll(':checked')].map(x=>x.value));
     groups=list;
     $('choices').replaceChildren();
@@ -34,14 +64,15 @@ export function createMarket(client,busy){
       const l=node('label'),c=node('input');c.type='checkbox';c.value=g.id;c.checked=ids.has(g.id);
       l.append(c,' '+g.title);$('choices').append(l);
     }
-    $('info').textContent=list.length?'Отметьте группы Нячанга. До 300 последних сообщений на группу.':'Доступных групп нет.';
+    filterGroups();
+    $('info').textContent=list.length?'До 30 дней истории. Загрузятся все отмеченные группы, включая скрытые фильтром.':'Доступных групп нет.';
   }
   $('sync').onclick=async()=>{
     const ids=new Set([...$('choices').querySelectorAll(':checked')].map(x=>x.value));
     const chosen=groups.filter(g=>ids.has(g.id));
     if(!chosen.length){$('info').textContent='Сначала выберите группы.';return}
     if(busy()||Date.now()<until){$('info').textContent=busy()?'Дождитесь окончания публикации.':'Пауза Telegram до '+new Date(until).toLocaleTimeString();return}
-    const gen=++version,found=new Map(),api=client();
+    const depth=Number(value("depth")),gen=++version,found=new Map(),api=client();
     $('sync').disabled=true;
     let errors=0,total=0;
     try{
@@ -50,7 +81,7 @@ export function createMarket(client,busy){
         $('info').textContent='Загружаем · '+g.title;
         const albums=new Map();
         try{
-          for await(const m of api.iterMessages(g.peer,{limit:300,waitTime:1})){
+          for await(const m of api.iterMessages(g.peer,{limit:depth,waitTime:1})){
             if(gen!==version)return;
             if(m.date*1000<Date.now()-30*86400000)break;
             total++;
