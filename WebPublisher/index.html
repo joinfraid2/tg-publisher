@@ -56,9 +56,12 @@
 <label>До, ₫<input id="high" type="number" min="0" placeholder="Без лимита"></label>
 <label>За период<select id="period"><option value="30">30 дней</option><option value="7">7 дней</option><option value="1">Сутки</option></select></label>
 </div>
+<div class="row refresh-strip"><label>Обновлять автоматически<select id="interval-find"><option value="0">Выключено</option><option value="5">Каждые 5 минут</option><option value="10">Каждые 10 минут</option><option value="15" selected>Каждые 15 минут</option><option value="30">Каждые 30 минут</option><option value="60">Каждый час</option></select></label>
+<div><strong id="next-find"></strong><small id="last-find"></small></div></div>
+<button type="button" class="primary" id="show-new" hidden></button>
 <details id="monitor">
 <summary>Обновления и подписки <span id="badge"></span></summary>
-<div class="row"><label>Обновлять автоматически<select id="interval-find"><option value="0">Выключено</option><option value="5">Каждые 5 минут</option><option value="15">Каждые 15 минут</option><option value="30">Каждые 30 минут</option><option value="60">Каждый час</option></select></label>
+<div class="row">
 <button id="subscribe">Сохранить фильтр и следить</button><button id="notify">Уведомления браузера</button></div>
 <p class="hint">Подписка использует текущие фильтры товара и все отмеченные группы. Уведомления приходят при обновлении, пока вкладка открыта и разблокирована. В фоне возможны задержки.</p>
 <div id="watch-list"></div><div id="inbox"></div><button id="read-all" hidden>Очистить уведомления</button>

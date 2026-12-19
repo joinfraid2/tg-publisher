@@ -2,7 +2,7 @@ import {parse} from './pricing.mjs';
 
 export const ageLimit=30*86400000;
 export function blank(){
-  return {feeds:{}, ids:[], saved:[], filters:{}, watches:[], inbox:[], interval:'0', depth:'300', folder:''};
+  return {feeds:{}, ids:[], saved:[], filters:{}, watches:[], inbox:[], interval:'15', lastSync:0, depth:'300', folder:''};
 }
 export function match(r,f){
   const q=(f.term||'').trim().toLowerCase();

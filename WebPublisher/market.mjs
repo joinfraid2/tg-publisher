@@ -43,6 +43,7 @@ export function createMarket(client,busy){
       else localStorage.removeItem(editing.id);
     }catch{local=false}
     rows[rows.indexOf(editing)]=revised;
+    if(pending)pending=pending.map(r=>r.id===editing.id?adjusted(r,fix):r);
     picked.delete(editing.key);
     $('fix').close();$('details').close();render();
     $('info').textContent=revised.cat+' · '+revised.deal+'. '+(local?'':'Хранилище недоступно. Исправление действует до загрузки. ')+(visible.includes(revised)?'':'Карточка скрыта текущими фильтрами.');
@@ -101,13 +102,38 @@ export function createMarket(client,busy){
       if(owner===current)$('cache-note').textContent='Локальное хранилище недоступно. Поиск работает только в этой вкладке.';
     }
   }
+  let running=false,due=0,pending=null;
   function schedule(){
     clearInterval(ticker);
     const mins=Number(value('interval-find'));
-    if([5,15,30,60].includes(mins))ticker=setInterval(()=>{
-      if(ready&&owner&&!busy()&&!loading()&&checked().length&&Date.now()>=until&&!document.querySelector('dialog[open]'))sync(false);
-    },mins*60000);
+    due=state.lastSync&&[5,10,15,30,60].includes(mins)?Date.now()+mins*60000:0;
+    if(due)ticker=setInterval(tick,1000);
+    tick();
   }
+  function tick(){
+    const now=Date.now(),left=Math.ceil((Math.max(due,until)-now)/1000);
+    const time=[Math.floor(left/60),left%60].map(x=>String(x).padStart(2,'0')).join(':');
+    $('last-find').textContent=state.lastSync?'Обновлено '+new Date(state.lastSync).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'Ещё не обновлялось';
+    const waiting=!state.ids.length||state.ids.some(id=>!state.feeds[id]);
+    $('next-find').textContent=running?'Обновляем…':!Number(value('interval-find'))?'Автообновление выключено':
+      !due||waiting?'После загрузки групп':until>now?'Пауза Telegram · '+time:left>0?'До обновления '+time:'Ожидаем обновления';
+    if(due&&left<=0&&!waiting&&!running&&ready&&owner&&!busy()&&!loading()&&!document.querySelector('dialog[open]'))sync(false,true);
+  }
+  function showPending(){
+    const btn=$('show-new');
+    btn.hidden=!pending;
+    if(!pending)return;
+    const f=filters(),seen=new Set(rows.flatMap(r=>r.aliases)),costs=new Map(rows.map(r=>[r.key,r.cost]));
+    const n=pending.filter(r=>!r.aliases.some(k=>seen.has(k))&&match(r,f)&&(!f.likes||saved.has(r.key))).length;
+    const form=n%100>=11&&n%100<=14?'новых объявлений':n%10===1?'новое объявление':n%10>=2&&n%10<=4?'новых объявления':'новых объявлений';
+    btn.hidden=!n&&!pending.some(r=>match(r,f)&&(!f.likes||saved.has(r.key))&&costs.has(r.key)&&costs.get(r.key)!==r.cost);
+    btn.textContent=n?'Показать '+n+' '+form:'Показать изменения';
+  }
+  $('show-new').onclick=()=>{
+    if(!pending)return;
+    rows=pending;pending=null;subscriptions();render();
+    $('tiles').scrollIntoView({block:'start'});
+  };
   function button(label,action){
     const b=node('button',label);b.onclick=action;return b;
   }
@@ -119,11 +145,12 @@ export function createMarket(client,busy){
         button('Удалить',()=>{state.watches=state.watches.filter(x=>x!==f);persist();subscriptions()}));
       $('watch-list').append(d);
     }
-    state.inbox=state.inbox.filter(k=>rows.some(r=>r.key===k));
+    const available=pending||rows;
+    state.inbox=state.inbox.filter(k=>available.some(r=>r.key===k));
     $('badge').textContent=state.inbox.length?' · Новых: '+state.inbox.length:'';
     $('read-all').hidden=!state.inbox.length;
     for(const key of state.inbox){
-      const item=rows.find(r=>r.key===key);
+      const item=available.find(r=>r.key===key);
       $('inbox').append(button('Новое · '+item.title.slice(0,64),()=>detail(item)));
     }
     $('notify').textContent=state.notify?'Отключить уведомления браузера':'Включить уведомления браузера';
@@ -147,16 +174,16 @@ export function createMarket(client,busy){
   $('read-all').onclick=()=>{state.inbox=[];subscriptions();persist()};
   $('interval-find').onchange=()=>{schedule();persist()};
   $('erase-catalog').onclick=()=>{
-    if(loading()||!confirm('Удалить объявления, историю цен, избранное, подписки и настройки поиска этого аккаунта? Ручные исправления сохранятся.'))return;
-    state=blank();saved.clear();rows=[];clearInterval(ticker);
+    if(running||loading()||!confirm('Удалить объявления, историю цен, избранное, подписки и настройки поиска этого аккаунта? Ручные исправления сохранятся.'))return;
+    state=blank();saved.clear();rows=[];pending=null;clearInterval(ticker);
     for(const url of media.values())URL.revokeObjectURL(url);
     media.clear();photoRequests.clear();$('detail-content').replaceChildren();
-    $('depth').value='300';$('interval-find').value='0';$('finder-folder').value='';$('finder-name').value='';
+    $('depth').value='300';$('interval-find').value='15';$('finder-folder').value='';$('finder-name').value='';
     for(const c of $('choices').querySelectorAll('input'))c.checked=false;
-    reset();filterGroups();subscriptions();persist(true);
+    reset();filterGroups();subscriptions();persist(true);schedule();
     $('info').textContent='Локальная база очищена.';
   };
-  async function rebuild(ids,gen,fresh=new Set()){
+  async function rebuild(ids,gen,fresh=new Set(),background=false){
     const all=ids.flatMap(g=>state.feeds[g]?.items||[]).filter(r=>r.date>Date.now()-ageLimit);
     const next=[],news=[];
     const merged=combine(all);
@@ -169,14 +196,15 @@ export function createMarket(client,busy){
       if(next.length%100===0&&loading())$('load-note').textContent='Обработано объявлений: '+next.length+' из '+merged.length;
       if(fresh.has(item.pid)&&item.aliases.every(k=>!priorKeys.has(k))&&state.watches.some(f=>match(item,f)))news.push(item.key);
     }
-    rows=next;priorKeys=new Set(rows.flatMap(r=>r.aliases));
+    if(background)pending=next;
+    else {rows=next;pending=null;}
     if(news.length){
       state.inbox=[...new Set([...news.reverse(),...state.inbox])].slice(0,50);
       if(state.notify&&window.Notification?.permission==='granted'){
         try{new Notification('TG Market Assistant',{body:'Новых совпадений: '+news.length})}catch{}
       }
     }
-    subscriptions();render();
+    subscriptions();if(background)showPending();else render();
   }
   let priorKeys=new Set();
   function tab(id){
@@ -195,9 +223,9 @@ export function createMarket(client,busy){
     picked.clear();limit=20;render();
   }
   function clean(){
-    clearProgress();ready=false;clearInterval(ticker);store=null;state=blank();priorKeys.clear();photoRequests.clear();
+    clearProgress();running=false;pending=null;due=0;ready=false;clearInterval(ticker);store=null;state=blank();priorKeys.clear();photoRequests.clear();
     $('sources').querySelectorAll('input,select,#mark-shown,#clear-all').forEach(x=>x.disabled=false);
-    $('refresh-all').disabled=false;$('cache-note').textContent='';$('interval-find').value='0';$('depth').value='300';
+    $('refresh-all').disabled=false;$('cache-note').textContent='';$('interval-find').value='15';$('depth').value='300';
     $('watch-list').replaceChildren();$('inbox').replaceChildren();$('badge').textContent='';
     version++;owner='';$('fix').close();visible=[];folders=[];$('finder-folder').replaceChildren(new Option('Все группы',''));$('finder-name').value='';$('marked').textContent='';saved.clear();picked.clear();rows=[];groups=[];until=0;
     for(const url of media.values())URL.revokeObjectURL(url);
@@ -246,28 +274,30 @@ export function createMarket(client,busy){
       if(!groups.some(g=>g.id===id))delete state.feeds[id];
       else feed.items=feed.items.filter(r=>r.date>Date.now()-ageLimit);
     }
-    ready=true;schedule();
+    ready=true;
     await rebuild(checked(),version);
     if(!ready)return;
-    persist(true);
+    persist(true);schedule();
     if(rows.length)$('sources').open=false;
     $('info').textContent=rows.length?'Из локальной базы: '+rows.length+' · Откройте «Группы для поиска», чтобы обновить.':list.length?'До 30 дней истории. Загрузятся все отмеченные группы, включая скрытые фильтром.':'Доступных групп нет.';
   }
   $('sync').onclick=()=>sync(false);
   $('refresh-all').onclick=()=>sync(true);
-  async function sync(full){
-    if(loading()||!ready)return;
+  async function sync(full,background=false){
+    if(running||loading()||!ready)return;
     const ids=checked(),chosen=groups.filter(g=>ids.includes(g.id));
     if(!chosen.length){$('info').textContent='Сначала выберите группы.';return}
     if(busy()||Date.now()<until){$('info').textContent=busy()?'Дождитесь окончания публикации.':'Пауза Telegram до '+new Date(until).toLocaleTimeString();return}
     const depth=Number(value('depth')),gen=++version,api=client(),fresh=new Set();
-    const progress=beginProgress('Загружаем объявления');
+    running=true;tick();
+    const progress=background?null:beginProgress('Загружаем объявления');
     $('sources').querySelectorAll('input,select,#mark-shown,#clear-all').forEach(x=>x.disabled=true);
-    $('info').textContent='Загружаем объявления…';
-    $('sync').textContent='Идёт загрузка…';
+    if(!background)$('info').textContent='Загружаем объявления…';
+    if(!background)$('sync').textContent='Идёт загрузка…';
+    else $('sync').disabled=true;
     $('refresh-all').disabled=true;
     let completed=0,successful=0,total=0,more=false;
-    const report=g=>progress.update('Группа '+(completed+1)+' из '+chosen.length,g.title+' · Проверено сообщений: '+total,completed,chosen.length);
+    const report=g=>progress?.update('Группа '+(completed+1)+' из '+chosen.length,g.title+' · Проверено сообщений: '+total,completed,chosen.length);
     try{
       priorKeys=new Set(Object.values(state.feeds).flatMap(g=>g.items.map(r=>r.key)));
       for(const g of chosen){
@@ -282,7 +312,7 @@ export function createMarket(client,busy){
             return true;
           });
           if(gen!==version)return;
-          if(old?.cursor)for(const item of result.items)if(item.mid>old.cursor)fresh.add(item.pid);
+          if(old)for(const item of result.items)if(item.mid>old.cursor)fresh.add(item.pid);
           state.feeds[g.id]=result;
           more||=result.more;
           successful++;
@@ -293,26 +323,27 @@ export function createMarket(client,busy){
         completed++;
       }
       if(gen!==version)return;
-      progress.update('Обрабатываем объявления','Проверено сообщений: '+total);
-      $('fix').close();$('details').close();
-      limit=20;
-      await rebuild(ids,gen,fresh);
+      progress?.update('Обрабатываем объявления','Проверено сообщений: '+total);
+      if(!background){$('fix').close();$('details').close();limit=20;}
+      if(!background||fresh.size)await rebuild(ids,gen,fresh,background);
       if(gen!==version)return;
+      if(successful)state.lastSync=Date.now();
       persist(true);
       const warning=successful!==chosen.length;
       const note='Групп: '+successful+' из '+chosen.length+' · Проверено сообщений: '+total+' · В базе по выборке: '+rows.length+
         (until>Date.now()?' · Пауза до '+new Date(until).toLocaleTimeString():'')+
         (more?' · Достигнут лимит. Обновите ещё раз.':'')+(warning?' · Показаны и ранее сохранённые данные.':'');
-      $('info').textContent=note;
-      if(!warning)$('sources').open=false;
-      progress.finish(warning?'Загрузка с пропусками':'Объявления загружены',note,warning);
+      if(!background||warning)$('info').textContent=note;
+      if(!background&&!warning)$('sources').open=false;
+      progress?.finish(warning?'Загрузка с пропусками':'Объявления загружены',note,warning);
     }catch{
       if(gen!==version)return;
       $('info').textContent='Загрузка прервалась. Повторите попытку.';
-      progress.finish('Не удалось завершить загрузку',$('info').textContent,true);
+      progress?.finish('Не удалось завершить загрузку',$('info').textContent,true);
     }finally{if(gen===version){
       $('sources').querySelectorAll('input,select,#mark-shown,#clear-all').forEach(x=>x.disabled=false);
-      filterGroups();$('refresh-all').disabled=false;
+      if(background)$('sync').disabled=false;
+      running=false;filterGroups();$('refresh-all').disabled=false;schedule();
     }}
   }
   let chain=Promise.resolve();
@@ -425,6 +456,7 @@ export function createMarket(client,busy){
     };
   }
   function render(){
+    showPending();
 
     $('sub-label').hidden=value('kind')!=='Жильё';
     if($('sub-label').hidden)$('subtype').value='';
