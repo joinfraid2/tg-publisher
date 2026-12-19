@@ -1,7 +1,8 @@
+import {saleMark} from './insights.mjs';
 export const types = {
   'Мотоаксессуары': /кофр|мотошлем|мотоперчат|мотокуртк|багажник|площадк[а-я]* givi|накладк[а-я]* на прибор|держател[а-я]* (?:для )?телефон[а-я]*[^\n]{0,35}(?:байк|мото|скутер)/i,
   'Дом и текстиль': /наволоч|наволок|подушк|одеял|постельн|простын|полотенц|штор[аыу]/i,
-  'Мототранспорт': /байк|мотоцикл|мопед|скутер|yamaha|sirius|honda|suzuki|wave|sym galaxy|сириус/i,
+  'Мототранспорт': /motorbike|motorcycle|scooter|xe máy|байк|мотоцикл|мопед|скутер|yamaha|sirius|honda|suzuki|wave|sym galaxy|сириус/i,
   'Посуда': /кастрюл|сковород|посуд|тарелк|кружк|сотейник/i,
   'Бытовая техника': /чайник|вентилятор|холодильник|блендер|утюг|стирал|пылесос|мультиварк/i,
   'Мебель': /стол|стул|стуль|шкаф|диван|кроват|кресл/i,
@@ -119,7 +120,7 @@ function separate(lines){
 }
 export function parse(post){
   const s=post.text.trim();
-  if(!s||/(?:^|[^а-я])(?:продано|сдана|сдано|неактуально)(?![а-я])/i.test(s))return [];
+  if(!s)return [];
   const area=['Север','Центр','Юг'].find(a=>new RegExp('(?:^|[^а-я])'+a,'i').test(s))||'Район не указан';
   const main=classify(s);
   const lines=s.split(/[\n;]+/).map(x=>x.trim()).filter(Boolean);
@@ -131,12 +132,12 @@ export function parse(post){
     if(deal==='Спрос'&&cat==='Прочее'&&!/куплю|сниму/i.test(line))return [];
     const title=line.split('\n')[0].replace(/^прода[мю]\s+/i,'').slice(0,110);
     const key=JSON.stringify([String(post.author||post.source),line.toLowerCase().replace(/\s+/g,' ').trim()]);
-    return [adjusted({...post,title,line,autoCat:cat,autoDeal:deal,area,split,key,index})];
+    return [adjusted({...post,title,line,closed:saleMark(line),autoCat:cat,autoDeal:deal,area,split,key,index})];
   });
 }
 
 export function stats(rows){
-  const a=rows.filter(r=>r.deal==='Продажа'&&r.cost>0).map(r=>r.cost).sort((x,y)=>x-y);
+  const a=rows.filter(r=>!r.closed&&r.deal==='Продажа'&&r.cost>0).map(r=>r.cost).sort((x,y)=>x-y);
   const n=a.length;
   return {n,low:a[0],high:a[n-1],median:n?Math.round((a[(n-1)>>1]+a[n>>1])/2):null};
 }

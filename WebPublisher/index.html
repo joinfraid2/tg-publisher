@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.7</title>
+  <title>TG Market Assistant 1.8</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
@@ -39,6 +39,9 @@
 <nav id="tabs" class="row tabs" hidden><button id="find-tab">Объявления</button><button id="sell-tab">Публикация</button><button id="me-tab">Вход</button></nav>
 <section id="market" hidden>
 <div class="row spread"><h1>Объявления</h1><span id="mode">Telegram · Нячанг</span></div>
+<div class="finder-nav"><label class="favorites"><input id="likes" type="checkbox"><span id="favorites-label">♥ Избранное</span></label>
+<label><input id="include-closed" type="checkbox"> Показать снятые и проданные</label></div>
+<p class="hint" id="favorites-tip" hidden>Избранное из выбранных групп за 30 дней. Чтобы вернуться к поиску, снова нажмите «Избранное».</p>
 <details id="sources" hidden><summary>Группы для поиска</summary><div class="source-fields">
 <label>Папка Telegram<select id="finder-folder"><option value="">Все группы</option></select></label>
 <label>Поиск по группам<input type="search" id="finder-name" placeholder="Название группы"></label>
@@ -47,7 +50,7 @@
 <p id="marked" aria-live="polite"></p><div id="choices"></div><button id="sync" class="primary">Обновить объявления</button> <button id="refresh-all">Перечитать историю</button></details>
 <p id="info" role="status">Выберите группы для поиска.</p>
 <div class="filters">
-<label>Название<input id="term" type="search" placeholder="Модель или товар"></label>
+<label>Название<input id="term" type="search" placeholder="Товар, модель или синоним"></label>
 <label>Категория<select id="kind"><option value="">Все категории</option></select></label>
 <label>Район<select id="area"><option value="">Все районы</option><option>Север</option><option>Центр</option><option>Юг</option></select></label>
 <label>Тип<select id="deal"><option>Продажа</option><option>Бесплатно</option><option>Аренда</option><option>Переуступка</option><option>Спрос</option></select></label>
@@ -73,7 +76,7 @@
 <div><small id="basis"></small><strong id="median"></strong><span id="range"></span></div>
 <div><small id="tip"></small><div class="row"><button id="uncheck">Снять отметки</button><button class="primary" id="transfer">В черновик →</button></div></div>
 </section>
-<div class="row spread toolbar"><b id="count"></b><label><input id="likes" type="checkbox"> Избранное</label><label><input id="pics" type="checkbox"> С фото</label><select id="sort" aria-label="Сортировка"><option>Сначала новые</option><option>Сначала дешевле</option><option>Сначала дороже</option></select><button id="reset-market">Сбросить</button></div>
+<div class="row spread toolbar"><b id="count"></b><label><input id="hide-read" type="checkbox"> Скрыть просмотренные</label><label><input id="pics" type="checkbox"> С фото</label><select id="sort" aria-label="Сортировка"><option>Сначала новые</option><option>Сначала дешевле</option><option>Сначала дороже</option></select><button id="reset-market">Сбросить</button></div>
 <div id="tiles"></div><button id="more" hidden>Ещё объявления</button>
 </section>
 <dialog id="fix" aria-labelledby="fix-heading"><h2 id="fix-heading">Исправить объявление</h2>

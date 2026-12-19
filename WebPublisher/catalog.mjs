@@ -1,12 +1,13 @@
+import {search,saleMark} from './insights.mjs';
 import {parse} from './pricing.mjs';
 
 export const ageLimit=30*86400000;
 export function blank(){
-  return {feeds:{}, ids:[], saved:[], filters:{}, watches:[], inbox:[], interval:'15', lastSync:0, depth:'300', folder:''};
+  return {feeds:{}, ids:[], saved:[], seen:[], filters:{}, watches:[], inbox:[], interval:'15', lastSync:0, depth:'300', folder:''};
 }
 export function match(r,f){
   const q=(f.term||'').trim().toLowerCase();
-  return (!f.subtype||r.subtype===f.subtype)&&(!q||(r.split?r.line:r.text).toLowerCase().includes(q))&&
+  return (!f.subtype||r.subtype===f.subtype)&&(!q||search(r,q))&&
     (!f.kind||f.kind===r.cat)&&(!f.area||f.area===r.area)&&(!f.deal||f.deal===r.deal)&&
     ((!Number(f.low)&&!Number(f.high))||(r.prices?.length?r.prices:[r.cost]).some(n=>n!=null&&n>=Number(f.low||0)&&(!Number(f.high)||n<=Number(f.high))))&&
     Date.now()-r.date<=Number(f.period||30)*86400000&&(!f.pics||r.photos?.length);
@@ -58,11 +59,11 @@ export async function fetchFeed(api,g,old,depth,full,check){
     if(m.date*1000<Date.now()-ageLimit){if(minId)continue;break}
     if(m.noforwards)continue;
     const id=m.groupedId?'a'+String(m.groupedId):'m'+m.id;
-    if(!albums.has(id))albums.set(id,{pid:g.id+':'+id,gid:g.id,mid:m.id,photos:[],source:g.title,text:'',date:m.date*1000,author:m.senderId?.toString()||g.id});
+    if(!albums.has(id))albums.set(id,{pid:g.id+':'+id,gid:g.id,mid:m.id,photos:[],source:g.title,text:'',date:m.date*1000,forwarded:Boolean(m.fwdFrom),author:m.senderId?.toString()||g.id});
     const p=albums.get(id);
     if(m.photo)p.photos.push(m.id);
     if(m.message){
-      p.mid=m.id;p.text=m.message;p.date=m.date*1000;p.priceDate=(m.editDate||m.date)*1000;
+      p.mid=m.id;p.text=m.message;p.forwarded=Boolean(m.fwdFrom);p.author=m.senderId?.toString()||g.id;p.date=m.date*1000;p.priceDate=(m.editDate||m.date)*1000;
       p.link=g.supergroup?'https://t.me/c/'+g.raw.slice(1)+'/'+m.id:null;
     }
   }
@@ -70,9 +71,14 @@ export async function fetchFeed(api,g,old,depth,full,check){
   const items=minId?[...previous.values()].filter(r=>r.date>Date.now()-ageLimit):[];
   for(const post of albums.values()){
     post.photos.sort((a,b)=>a-b);
-    for(const item of parse(post)){
+    const parsed=parse(post);
+    const priorSingle=previous.get(post.pid+'#0');
+    if(!parsed.length&&priorSingle&&!priorSingle.split&&saleMark(post.text)){
+      items.push({...priorSingle,closed:saleMark(post.text),text:post.text});
+    }
+    for(const item of parsed){
       const prior=previous.get(item.pid+'#'+item.index);
-      if(prior&&prior.autoCat===item.autoCat&&prior.autoDeal===item.autoDeal&&same(signature(prior),signature(item))){
+      if(prior&&prior.autoCat===item.autoCat&&prior.autoDeal===item.autoDeal&&(same(signature(prior),signature(item))||(!prior.split&&!item.split&&item.closed))){
         item.previous=prior.previous||[];
         if(prior.cost&&prior.cost!==item.cost)item.previous=[...item.previous,{cost:prior.cost,date:prior.priceDate||prior.date}].slice(-19);
         item.key=prior.key;

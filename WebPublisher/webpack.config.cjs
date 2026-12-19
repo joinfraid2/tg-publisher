@@ -21,6 +21,7 @@ module.exports = {
     new webpack.ProvidePlugin({ Buffer: ["buffer", "Buffer"], process: "process/browser" }),
     {
       apply(compiler) {
+        compiler.hooks.afterEmit.tapPromise("Vision", () => require("./vision-build.cjs")(output));
         compiler.hooks.afterEmit.tap("StaticFiles", () => {
           for (const name of ["index.html", "style.css", "icon.svg"]) {
             fs.copyFileSync(path.resolve(__dirname, name), path.join(output, name));
