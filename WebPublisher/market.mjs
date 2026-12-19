@@ -2,19 +2,18 @@ import {parse,stats,types} from './pricing.mjs';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 const money=n=>n?new Intl.NumberFormat('ru-RU').format(n)+' ₫':'Цена не указана';
-const demo=()=>['Мотоцикл 50 кубов, копия Honda Wave','Suzuki Hayate 2014','SYM Galaxy 50 cc, 2019','Yamaha Lexi 155 (2024)'].map((title,i)=>({title,text:title,cat:'Мототранспорт',deal:'Продажа',area:'Нячанг',key:String(i),cost:[5500000,6000000,10500000,38000000][i],date:Date.now()-(i+1)*3600000,source:'Пример',sample:i}));
 export function createMarket(client,busy){
-  let live=false,groups=[],rows=demo(),visible=[],limit=20,version=0,until=0;
+  let groups=[],rows=[],visible=[],limit=20,version=0,until=0;
   const saved=new Set(),picked=new Set(),media=new Map();
   const value=id=>$(id).value;
   function tab(id){
-    for(const name of ['account','market','workspace','preview'])$(name).hidden=name!==id;
-    for(const [key,on] of [['find-tab',id==='market'],['sell-tab',['workspace','preview'].includes(id)],['me-tab',id==='account']])$(key).classList.toggle('primary',on);
+    for(const name of ['account','market','workspace'])$(name).hidden=name!==id;
+    for(const [key,on] of [['find-tab',id==='market'],['sell-tab',['workspace'].includes(id)],['me-tab',id==='account']])$(key).classList.toggle('primary',on);
     window.scrollTo(0,0);
   }
   $('find-tab').onclick=()=>{tab('market');render()};
   $('me-tab').onclick=()=>tab('account');
-  $('sell-tab').onclick=()=>tab(live?'workspace':'preview');
+  $('sell-tab').onclick=()=>tab('workspace');
   for(const name of [...Object.keys(types),'Прочее'])$('kind').add(new Option(name,name));
   function reset(){
     for(const e of document.querySelectorAll('.filters input'))e.value='';
@@ -26,7 +25,6 @@ export function createMarket(client,busy){
     version++;saved.clear();picked.clear();rows=[];groups=[];until=0;
     for(const url of media.values())URL.revokeObjectURL(url);
     media.clear();$('details').close();$('detail-content').replaceChildren();$('choices').replaceChildren();$('sync').disabled=false;
-    $('trial').value='';
   }
   function sources(list){
     const ids=new Set([...$('choices').querySelectorAll(':checked')].map(x=>x.value));
@@ -83,8 +81,7 @@ export function createMarket(client,busy){
   let chain=Promise.resolve();
   function picture(item,index=0){
     const photo=item.photos?.[index],box=node('div',null,'cover');
-    if(item.sample!=null){box.classList.add('demo'+item.sample);box.append(node('span',item.title.split(' ')[0]));}
-    else if(!photo)box.textContent='Нет фото';
+    if(!photo)box.textContent='Нет фото';
     else{
       const gen=version;
       box.textContent='Загрузка…';
@@ -128,17 +125,17 @@ export function createMarket(client,busy){
     $('transfer').disabled=n<2;
     $('transfer').onclick=()=>{
       if(n<2||busy()){if(busy())alert('Дождитесь окончания публикации.');return}
-      const field=$(live?'body':'trial');
+      const field=$('body');
       const price='Цена: '+money(median);
       if(!field.value.trim())field.value=(value('term').trim()||value('kind')||'')+'\n'+price;
       else if(!field.value.includes(price)&&confirm('Добавить цену в конец текущего черновика?'))field.value+='\n'+price;
       else if(!field.value.includes(price))return;
-      tab(live?'workspace':'preview');field.focus();
+      tab('workspace');field.focus();
     };
   }
   function render(){
     const q=value('term').trim().toLowerCase(),a=Number(value('low')),b=Number(value('high'));
-    visible=rows.filter(r=>(!q||(r.split?r.title:r.text).toLowerCase().includes(q))&&(!value('kind')||value('kind')===r.cat)&&(!value('area')||value('area')===r.area)&&value('deal')===r.deal&&(!a||r.cost>=a)&&(!b||r.cost&&r.cost<=b)&&Date.now()-r.date<=Number(value('period'))*86400000&&(!$('likes').checked||saved.has(r.key))&&(!$('pics').checked||r.photos?.length||r.sample!=null));
+    visible=rows.filter(r=>(!q||(r.split?r.title:r.text).toLowerCase().includes(q))&&(!value('kind')||value('kind')===r.cat)&&(!value('area')||value('area')===r.area)&&value('deal')===r.deal&&(!a||r.cost>=a)&&(!b||r.cost&&r.cost<=b)&&Date.now()-r.date<=Number(value('period'))*86400000&&(!$('likes').checked||saved.has(r.key))&&(!$('pics').checked||r.photos?.length));
     const sort=$('sort').selectedIndex;
     visible.sort((a,b)=>!sort?b.date-a.date:!a.cost?1:!b.cost?-1:(a.cost-b.cost)*(sort===1?1:-1));
     for(const key of picked)if(!visible.some(r=>r.key===key))picked.delete(key);
@@ -165,10 +162,10 @@ export function createMarket(client,busy){
   $('uncheck').onclick=()=>{picked.clear();render()};
   $('reset-market').onclick=reset;
   for(const el of document.querySelectorAll('.filters input,.filters select,#sort,#likes,#pics'))el.oninput=()=>{limit=20;render()};
-  tab('market');render();
+  tab('account');
   return {groups:sources,connected(){
-    clean();live=true;$('me-tab').textContent='Аккаунт';$('mode').textContent='Telegram · Нячанг';$('sources').hidden=false;$('sources').open=true;$('info').textContent='Загрузка групп…';reset();tab('market');
+    clean();$('tabs').hidden=false;$('me-tab').textContent='Аккаунт';$('mode').textContent='Telegram · Нячанг';$('sources').hidden=false;$('sources').open=true;$('info').textContent='Загрузка групп…';reset();tab('market');
   },logout(){
-    clean();live=false;rows=demo();$('sources').hidden=true;$('me-tab').textContent='Вход';$('mode').textContent='Демо · Нячанг';$('info').textContent='Пример на четырёх объявлениях.';reset();tab('market');
+    clean();$('tabs').hidden=true;$('sources').hidden=true;$('info').textContent='';reset();tab('account');
   }};
 }

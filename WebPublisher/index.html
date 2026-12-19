@@ -16,15 +16,24 @@
   <main id="app" hidden inert>
     <header class="masthead">
       <a class="brand" href="./"><img src="./icon.svg" width="38" height="38" alt="">TG Market Assistant</a>
-      <a class="secondary" href="https://github.com/joinfraid2/tg-publisher/releases/latest">Версия для Windows</a>
+      <button id="how">Как пользоваться</button><a class="secondary" href="https://github.com/joinfraid2/tg-publisher/releases/latest">Версия для Windows</a>
     </header>
     <p id="app-status" class="status" role="status">Загружаю веб-версию…</p>
 
-    <nav class="row tabs"><button id="find-tab">Объявления</button><button id="sell-tab">Публикация</button><button id="me-tab">Вход</button></nav>
-<section id="market">
-<div class="row spread"><h1>Объявления</h1><span id="mode">Демо · Нячанг</span></div>
+    <dialog id="guide" aria-labelledby="guide-title">
+<div class="row spread"><b id="step"></b><button id="skip">Закрыть</button></div>
+<div class="guide-grid">
+<div aria-live="polite"><h2 id="guide-title"></h2><p id="guide-body"></p><a id="guide-link" href="https://my.telegram.org/" target="_blank" rel="noopener noreferrer" hidden>Открыть my.telegram.org ↗</a></div>
+<div id="diagram" aria-hidden="true"></div>
+</div>
+<p id="guide-note"></p>
+<div class="row spread guide-nav"><button id="back">Назад</button><div id="dots"></div><button id="next" class="primary">Далее →</button></div>
+</dialog>
+<nav id="tabs" class="row tabs" hidden><button id="find-tab">Объявления</button><button id="sell-tab">Публикация</button><button id="me-tab">Вход</button></nav>
+<section id="market" hidden>
+<div class="row spread"><h1>Объявления</h1><span id="mode">Telegram · Нячанг</span></div>
 <details id="sources" hidden><summary>Группы для поиска</summary><div id="choices"></div><button id="sync" class="primary">Загрузить объявления</button></details>
-<p id="info" role="status">Пример на четырёх объявлениях. Войдите для поиска по своим группам.</p>
+<p id="info" role="status">Выберите группы для поиска.</p>
 <div class="filters">
 <label>Название<input id="term" type="search" placeholder="Модель или товар"></label>
 <label>Категория<select id="kind"><option value="">Все категории</option></select></label>
@@ -41,7 +50,6 @@
 <div class="row spread toolbar"><b id="count"></b><label><input id="likes" type="checkbox"> Избранное</label><label><input id="pics" type="checkbox"> С фото</label><select id="sort" aria-label="Сортировка"><option>Сначала новые</option><option>Сначала дешевле</option><option>Сначала дороже</option></select><button id="reset-market">Сбросить</button></div>
 <div id="tiles"></div><button id="more" hidden>Ещё объявления</button>
 </section>
-<section id="preview" class="card" hidden><h2>Черновик · демо</h2><label>Текст объявления<textarea id="trial" rows="5"></textarea></label><p>Демо без отправки. Для публикации войдите и сравните реальные объявления.</p></section>
 <dialog id="details"><button id="close-detail">Закрыть</button><div id="detail-content"></div></dialog>
 <section id="account" hidden class="card" aria-labelledby="account-title">
       <h1 id="account-title">Вход в Telegram</h1>
@@ -56,7 +64,7 @@
           <a href="https://my.telegram.org/" target="_blank" rel="noopener noreferrer">Где взять API ID и hash</a></div>
       </form>
       <div id="connected" class="row" hidden><strong id="account-name"></strong><button id="logout">Выйти из Telegram</button></div>
-      <p class="hint">Сессия хранится в открытой вкладке. Для завершения сеанса Telegram нажми «Выйти из Telegram».</p>
+      <p class="hint">Вход выполняется напрямую через Telegram. Не передавайте коды и API hash другим людям. Сессия хранится в открытой вкладке. Для завершения сеанса Telegram нажми «Выйти из Telegram».</p>
     </section>
 
     <section id="workspace" hidden aria-label="Публикация">

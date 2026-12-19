@@ -1,3 +1,4 @@
+import { setupGuide } from "./guide.mjs";
 import { createMarket } from "./market.mjs";
 import { Api, TelegramClient, WebSocketTransport } from "teleproto";
 import { StringSession } from "teleproto/sessions/index.js";
@@ -181,6 +182,7 @@ async function signIn(event) {
     client = attempt;
     login.reset();
     login.hidden = true;
+    $('account-title').textContent='Аккаунт Telegram';
     $("connected").hidden = false;
     market.connected();
     $("account-name").textContent = [account.firstName, account.lastName].filter(Boolean).join(" ") || "Личный аккаунт";
@@ -668,6 +670,7 @@ function startApp() {
   market = createMarket(()=>client,()=>Boolean(active));
   app.inert = false;
   app.hidden = false;
+  setupGuide();
   login.addEventListener("submit", signIn);
   $("search").addEventListener("input", renderGroups);
   $("folders").addEventListener("change", renderGroups);
@@ -720,6 +723,7 @@ function startApp() {
       $("connected").hidden = true;
       $("workspace").hidden = true;
       login.hidden = false;
+      $('account-title').textContent='Вход в Telegram';
       status("Сеанс завершён.");
     } catch (error) {
       status(errorText(error), true);
