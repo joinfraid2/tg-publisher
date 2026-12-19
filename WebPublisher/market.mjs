@@ -377,6 +377,21 @@ export function createMarket(client,busy){
     if(item.link){const a=node('a','Открыть в Telegram ↗');a.href=item.link;a.target='_blank';a.rel='noopener noreferrer';content.append(a)}
     $('details').showModal();
   }
+  const detailsDialog = $('details');
+  function onBackdrop(event) {
+    if (event.target !== detailsDialog) return false;
+    const {left, right, top, bottom} = detailsDialog.getBoundingClientRect();
+    return event.clientX < left || event.clientX >= right ||
+      event.clientY < top || event.clientY >= bottom;
+  }
+  let startedOutside = false;
+  detailsDialog.addEventListener('pointerdown', event => {
+    startedOutside = event.button === 0 && onBackdrop(event);
+  });
+  detailsDialog.addEventListener('click', event => {
+    if (startedOutside && onBackdrop(event)) detailsDialog.close();
+    startedOutside = false;
+  });
   $('close-detail').onclick=()=>$('details').close();
   function calculate(){
     const selling=value('deal')==='Продажа';
