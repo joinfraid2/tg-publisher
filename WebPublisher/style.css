@@ -132,3 +132,9 @@ main{max-width:1430px}
 #fix p{color:var(--muted)}
 #fix-name{max-height:6em;overflow:auto}
 #tiles .open-card strong{font-size:clamp(.95rem,1.35vw,1.2rem);white-space:normal;overflow-wrap:anywhere}
+#unlock{max-width:520px}
+#protect-error{color:#ffaba1}
+#vault-status{color:var(--green);margin-top:10px}
+#protect .row,#unlock .row,#login .row{margin:16px 0}
+#protect input,#unlock input{min-width:0}
+#session-footnote{margin-top:14px;padding:14px;background:#102029;border-radius:10px;font-size:.88rem;color:#d1e3ec}#session-footnote b{color:var(--green)}

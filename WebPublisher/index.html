@@ -27,6 +27,7 @@
 <div id="diagram" aria-hidden="true"></div>
 </div>
 <p id="guide-note"></p>
+<aside id="session-footnote" hidden><b>На заметку · «Запомнить меня»</b><br>Зашифрованная копия остаётся в этом браузере на этом устройстве. «Заблокировать» сохраняет её, «Выйти из Telegram» удаляет и завершает сеанс. Забыли локальный пароль? Нажмите «Забыли пароль?», удалите копию и войдите заново. Прежний сеанс завершите в Telegram → Настройки → Устройства.</aside>
 <div class="row spread guide-nav"><button id="back">Назад</button><div id="dots"></div><button id="next" class="primary">Далее →</button></div>
 </dialog>
 <nav id="tabs" class="row tabs" hidden><button id="find-tab">Объявления</button><button id="sell-tab">Публикация</button><button id="me-tab">Вход</button></nav>
@@ -66,17 +67,26 @@
 <section id="account" hidden class="card" aria-labelledby="account-title">
       <h1 id="account-title">Вход в Telegram</h1>
       <p>Один аккаунт для поиска и публикации. Группы выбираются отдельно.</p>
-      <form id="login" autocomplete="off">
+      <form id="unlock" hidden autocomplete="off">
+        <label>Локальный пароль<input type="password" id="local-pass" required autocomplete="off"></label>
+        <div class="row"><button class="primary" type="submit">Разблокировать</button><button id="forget" type="button">Забыли пароль?</button></div>
+        <p class="hint">Это пароль TG Market Assistant на этом устройстве. Он не отправляется в Telegram.</p>
+      </form>
+      <p id="vault-status" role="status"></p>
+
+      <form id="login" autocomplete="off" hidden>
         <div class="fields">
           <label>API ID<input id="api-id" inputmode="numeric" pattern="[0-9]+" required></label>
           <label>API hash<input id="api-hash" type="password" minlength="32" maxlength="32" required></label>
         </div>
         <label>Телефон<input id="phone" type="tel" placeholder="+7 900 000-00-00" required></label>
+        <label><input id="remember" type="checkbox"> Запомнить меня на этом устройстве</label>
+        <p class="hint">После входа задайте отдельный локальный пароль. Используйте только личное устройство.</p>
         <div class="row"><button class="primary" type="submit">Войти в Telegram</button>
           <a href="https://my.telegram.org/" target="_blank" rel="noopener noreferrer">Где взять API ID и hash</a></div>
       </form>
-      <div id="connected" class="row" hidden><strong id="account-name"></strong><button id="logout">Выйти из Telegram</button></div>
-      <p class="hint">Вход выполняется напрямую через Telegram. Не передавайте коды и API hash другим людям. Сессия хранится в открытой вкладке. Для завершения сеанса Telegram нажми «Выйти из Telegram».</p>
+      <div id="connected" class="row" hidden><strong id="account-name"></strong><button id="save-session">Запомнить меня</button><button id="lock" hidden>Заблокировать</button><button id="logout">Выйти из Telegram</button></div>
+      <p class="hint">Вход выполняется напрямую через Telegram. Не передавайте коды и API hash другим людям. Без сохранения сессия доступна только в этой вкладке. При сохранении шифруются данные входа. Шаблоны и журнал хранятся отдельно без этого шифрования. Для завершения сеанса Telegram нажми «Выйти из Telegram».</p>
     </section>
 
     <section id="workspace" hidden aria-label="Публикация">
@@ -111,7 +121,18 @@
         <ol id="journal" class="journal" aria-live="polite"></ol>
       </section>
     </section>
-  </main>
+        <dialog id="protect">
+        <form method="dialog" id="protect-form" autocomplete="off">
+          <h2>Запомнить на этом устройстве</h2>
+          <p>Придумайте отдельную длинную фразу из 12 или более символов. Не используйте облачный пароль Telegram.</p>
+          <label>Локальный пароль<input id="new-pass" type="password" autocomplete="new-password" required minlength="12"></label>
+          <label>Повторите пароль<input id="repeat-pass" type="password" autocomplete="new-password" required minlength="12"></label>
+          <p class="hint">Сохраним API ID, API hash и ключ сессии в зашифрованном виде в этом браузере. На чужом устройстве отмените сохранение.</p>
+          <p role="alert" id="protect-error"></p>
+          <div class="row"><button type="submit" class="primary">Зашифровать и сохранить</button><button id="no-save" type="button">Отмена</button></div>
+        </form>
+      </dialog>
+</main>
   <noscript><p class="boot-status">Включи JavaScript для работы с Telegram.</p></noscript>
 
   <dialog id="credential">

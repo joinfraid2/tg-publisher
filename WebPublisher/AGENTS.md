@@ -4,8 +4,8 @@ Changes to browser authentication, browser storage and GitHub Pages deployment
 must preserve these boundaries.
 
 - Keep Telegram API hash, login codes, 2FA passwords and MTProto session keys
-  within the active sign-in/session flow. Keep them out of persistent browser
-  storage, logs, URLs, telemetry, repository files and deployment artifacts.
+  within the active sign-in/session flow. Never persist plaintext secrets or put secrets in logs, URLs, telemetry, repository files or deployment artifacts.
+  Only with explicit opt-in may a versioned encrypted envelope containing API ID, API hash and session be saved in IndexedDB. Never persist the unlocking password, derived key, login code or Telegram password.
   Clear sensitive fields after reading them.
 - Offer the sign-in form only in a secure, top-level browser context. Keep the
   static initial state hidden until this check passes. Keep CSP restrictive and

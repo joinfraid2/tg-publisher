@@ -1,3 +1,4 @@
+import {seal,unseal,vault} from "./vault.mjs";
 import { setupGuide } from "./guide.mjs";
 import { createMarket } from "./market.mjs";
 import { Api, TelegramClient, WebSocketTransport } from "teleproto";
@@ -141,6 +142,115 @@ function askCredential(password, viaApp) {
   });
 }
 
+let remembered=false;
+function savedState(enabled){
+  remembered=enabled;
+  $('lock').hidden=!enabled;
+  $('save-session').hidden=enabled;
+  $('vault-status').textContent=enabled?'Сессия защищена локальным паролем в этом браузере.':'';
+}
+function loginMode(locked){
+  savedState(locked);
+  login.hidden=locked;
+  $('unlock').hidden=!locked;
+  $('account-title').textContent=locked?'Разблокировка TG Market Assistant':'Вход в Telegram';
+}
+async function setupVault(){
+  const supports=Boolean(globalThis.crypto?.subtle);
+  login.hidden=true;
+  try{
+    loginMode(Boolean(await vault('get')));
+    if(!supports)throw Error();
+  }catch{
+    loginMode(false);
+    $('remember').disabled=true;
+    $('save-session').disabled=true;
+    $('vault-status').textContent='Браузер не поддерживает локальное сохранение. Доступен обычный вход.';
+  }
+}
+function createClient(session,apiId,apiHash){
+  const instance=new TelegramClient(new StringSession(session),apiId,apiHash,{
+    connectionRetries:2,requestRetries:2,floodSleepThreshold:0,transport:new WebSocketTransport()
+  });
+  instance.setLogLevel('none');
+  return instance;
+}
+async function activate(attempt){
+  const me=await attempt.getMe();
+  if(!me||me.bot)throw Error('Unauthorized');
+  account=me;
+  client=attempt;
+  login.reset();
+  login.hidden=true;
+  $('unlock').hidden=true;
+  $('account-title').textContent='Аккаунт Telegram';
+  $('connected').hidden=false;
+  market.connected(String(account.id));
+  $('account-name').textContent=[account.firstName,account.lastName].filter(Boolean).join(' ')||'Личный аккаунт';
+  await loadLocal();
+  await loadGroups();
+}
+function promptSave(){
+  if(!client||remembered||active)return;
+  $('protect-error').textContent='';
+  $('protect').showModal();
+}
+$('save-session').onclick=promptSave;
+$('no-save').onclick=()=>$('protect').close();
+$('protect').onclose=()=>$('protect-form').reset();
+$('protect').oncancel=e=>{if($('no-save').disabled)e.preventDefault()};
+$('protect-form').onsubmit=async event=>{
+  event.preventDefault();
+  const password=$('new-pass').value;
+  const same=password===$('repeat-pass').value;
+  $('protect-form').reset();
+  if(!same||password.trim().length<12){
+    $('protect-error').textContent='Пароли должны совпадать и содержать не менее 12 символов.';
+    return;
+  }
+  const controls=$('protect-form').querySelectorAll('input,button');
+  controls.forEach(el=>el.disabled=true);
+  try{
+    const box=await seal({apiId:client.apiId,apiHash:client.apiHash,session:client.session.save()},password);
+    await vault('save',box);
+    savedState(true);
+    $('protect').close();
+    status('Сессия сохранена. В следующий раз введите локальный пароль.');
+  }catch{
+    $('protect-error').textContent='Не удалось сохранить сессию. Проверьте хранилище браузера и другие вкладки приложения.';
+  }finally{controls.forEach(el=>el.disabled=false)}
+};
+$('unlock').onsubmit=async event=>{
+  event.preventDefault();
+  if(client||!canStartApp())return;
+  const password=$('local-pass').value;
+  $('local-pass').value='';
+  const controls=$('unlock').querySelectorAll('input,button');
+  controls.forEach(el=>el.disabled=true);
+  let attempt,opened=false;
+  try{
+    status('Проверяю локальный пароль…');
+    const {session,apiId,apiHash}=await unseal(await vault('get'),password);
+    opened=true;
+    attempt=createClient(session,apiId,apiHash);
+    status('Восстанавливаю соединение…');
+    await attempt.connect();
+    if(!await attempt.checkAuthorization())throw Error('Unauthorized');
+    await activate(attempt);
+  }catch{
+    await attempt?.disconnect().catch(()=>{});
+    status(opened?'Не удалось восстановить сеанс. Проверьте сеть. Если Telegram завершил сеанс, удалите локальную копию и войдите заново.':'Неверный пароль или сохранённые данные недоступны.',true);
+  }finally{controls.forEach(el=>el.disabled=false)}
+};
+$('forget').onclick=async()=>{
+  $('local-pass').value='';
+  if(!confirm('Удалить локальную копию и войти заново? Сеанс Telegram останется активным. Завершите его в Telegram → Настройки → Устройства.'))return;
+  try{await vault('delete');loginMode(false);status('Локальная копия удалена.')}catch{status('Не удалось удалить данные браузера.',true)}
+};
+$('lock').onclick=()=>{
+  if(!active&&remembered&&confirm('Заблокировать вкладку? Несохранённый черновик и текущая выдача будут очищены.'))location.reload();
+};
+
 async function signIn(event) {
   event.preventDefault();
   const submit = login.querySelector("button");
@@ -161,10 +271,8 @@ async function signIn(event) {
   let lastError;
   let attempt;
   try {
-    attempt = new TelegramClient(new StringSession(""), apiId, apiHash, {
-      connectionRetries: 2, requestRetries: 2, floodSleepThreshold: 0, transport: new WebSocketTransport(),
-    });
-    attempt.setLogLevel("none");
+    const remember=$('remember').checked;
+    attempt=createClient("",apiId,apiHash);
     status("Подключаюсь к Telegram…");
     await attempt.start({
       phoneNumber: async () => phone,
@@ -177,17 +285,8 @@ async function signIn(event) {
       },
     });
     if (lastError || !await attempt.checkAuthorization()) throw lastError ?? new Error("Unauthorized");
-    account = await attempt.getMe();
-    if (account.bot) throw new Error("Personal account required");
-    client = attempt;
-    login.reset();
-    login.hidden = true;
-    $('account-title').textContent='Аккаунт Telegram';
-    $("connected").hidden = false;
-    market.connected(String(account.id));
-    $("account-name").textContent = [account.firstName, account.lastName].filter(Boolean).join(" ") || "Личный аккаунт";
-    await loadLocal();
-    await loadGroups();
+    await activate(attempt);
+    if(remember)promptSave();
   } catch (error) {
     await attempt?.disconnect().catch(() => {});
     status(loginCancelled ? "Вход отменён." : errorText(lastError ?? error), !loginCancelled);
@@ -353,7 +452,7 @@ function scheduleLabel() {
 }
 
 function setBusy(enabled) {
-  for (const id of ["logout", "reload", "body", "photo", "interval", "publish-mode", "schedule-date",
+  for (const id of ["logout", "lock", "save-session", "reload", "body", "photo", "interval", "publish-mode", "schedule-date",
     "open-templates", "open-sets", "resume", "open-schedule", "repeat"]) $(id).disabled = enabled;
   $("stop").disabled = !enabled;
   showPhotos($("photo-list"), true);
@@ -671,6 +770,7 @@ function startApp() {
   app.inert = false;
   app.hidden = false;
   setupGuide();
+  setupVault();
   login.addEventListener("submit", signIn);
   $("search").addEventListener("input", renderGroups);
   $("folders").addEventListener("change", renderGroups);
@@ -700,6 +800,9 @@ function startApp() {
     $("logout").disabled = true;
     try {
       await client.invoke(new Api.auth.LogOut());
+      let removed=true;
+      if(remembered)try{await vault('delete')}catch{removed=false}
+      savedState(false);
       await client.disconnect().catch(() => {});
       client = undefined;
       account = undefined;
@@ -724,7 +827,7 @@ function startApp() {
       $("workspace").hidden = true;
       login.hidden = false;
       $('account-title').textContent='Вход в Telegram';
-      status("Сеанс завершён.");
+      status(removed?"Сеанс завершён.":"Сеанс завершён, но копию в браузере удалить не удалось.",!removed);
     } catch (error) {
       status(errorText(error), true);
     } finally {
