@@ -48,3 +48,10 @@ test('filter does not match second product in a split post',()=>{
  const rows=post('Кофр Givi 1 млн\nБагажник NVX 100к');
  assert.equal(rows.filter(r=>match(r,{term:'багажник'})).length,1)
 });
+test('standalone grouped VND price without currency',()=>{
+ for(const line of ['8.500.000','8 500 000','8,500,000','Цена: 8.500.000']){
+  assert.equal(post('Продам хороший байк\nВодительское ненужно\nНа полном ходу\nПолный комплект документов\nЗапускается без проблем\nПричина продажи стоит без дела , покупал для жены , жена боится ездить 🤣\n'+line)[0].cost,8500000);
+ }
+ for(const line of ['Пробег 8.500.000','19.12.2026','098.123.4567','8.500.000 $','8.500,000'])
+  assert.equal(post('Продам хороший байк\n'+line)[0].cost,null);
+});
