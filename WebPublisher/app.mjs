@@ -1,3 +1,4 @@
+import { createMarket } from "./market.mjs";
 import { Api, TelegramClient, WebSocketTransport } from "teleproto";
 import { StringSession } from "teleproto/sessions/index.js";
 import { runQueue, waitForEvent, waitSeconds } from "./queue.mjs";
@@ -146,6 +147,7 @@ async function signIn(event) {
   const apiId = Number($("api-id").value);
   const hashField = $("api-hash");
   const apiHash = hashField.value.trim();
+  hashField.value = "";
   const phone = $("phone").value.replace(/[ ()-]/g, "");
   if (!Number.isInteger(apiId) || apiId < 1 || apiId > 2147483647 ||
       !/^[a-f\d]{32}$/i.test(apiHash) || !/^\+[1-9]\d{6,14}$/.test(phone)) {
@@ -180,7 +182,7 @@ async function signIn(event) {
     login.reset();
     login.hidden = true;
     $("connected").hidden = false;
-    $("workspace").hidden = false;
+    market.connected();
     $("account-name").textContent = [account.firstName, account.lastName].filter(Boolean).join(" ") || "Личный аккаунт";
     await loadLocal();
     await loadGroups();
@@ -203,7 +205,7 @@ async function loadGroups() {
       if (!dialog.isGroup || !entity || entity.left || entity.deactivated || entity.migratedTo) continue;
       list.push({
         id: String(dialog.id), title: dialog.title || "Группа без названия",
-        peer: dialog.inputEntity, supergroup: Boolean(entity.megagroup),
+        protectedContent: Boolean(entity.noforwards), peer: dialog.inputEntity, supergroup: Boolean(entity.megagroup),
         raw: `${entity.megagroup ? "c" : "g"}${entity.id}`,
         archived: Boolean(dialog.archived), unread: Boolean(dialog.unreadCount || dialog.dialog?.unreadMark),
         muted: (dialog.dialog?.notifySettings?.muteUntil ?? 0) > Date.now() / 1000,
@@ -213,6 +215,7 @@ async function loadGroups() {
       .then(response => response.filters ?? []).catch(() => []);
     if (client !== current) return;
     groups = list.sort((a, b) => a.title.localeCompare(b.title, "ru"));
+    market.groups(groups.filter(g=>!g.protectedContent));
     for (const id of selected) if (!groups.some(group => group.id === id)) selected.delete(id);
     availableFolders = groupFolders(dialogFilters, groups);
     $("folders").replaceChildren(new Option("Все группы", ""), ...availableFolders.map(
@@ -654,13 +657,15 @@ function canStartApp() {
   return window.self === window.top && window.isSecureContext;
 }
 
+let market;
 function startApp() {
   if (!canStartApp()) {
-    $("boot-status").textContent = "Открой TG Publisher отдельной вкладкой по защищённому адресу.";
+    $("boot-status").textContent = "Открой TG Market Assistant отдельной вкладкой по защищённому адресу.";
     $("boot-status").hidden = false;
     return;
   }
   const app = $("app");
+  market = createMarket(()=>client,()=>Boolean(active));
   app.inert = false;
   app.hidden = false;
   login.addEventListener("submit", signIn);
@@ -695,6 +700,7 @@ function startApp() {
       await client.disconnect().catch(() => {});
       client = undefined;
       account = undefined;
+      market.logout();
       selected.clear();
       ledger.clear();
       groups = [];

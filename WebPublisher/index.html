@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
-  <title>TG Publisher</title>
+  <title>TG Market Assistant</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
@@ -15,14 +15,37 @@
   <p id="boot-status" class="boot-status" role="status" hidden></p>
   <main id="app" hidden inert>
     <header class="masthead">
-      <a class="brand" href="./"><img src="./icon.svg" width="38" height="38" alt="">TG Publisher</a>
+      <a class="brand" href="./"><img src="./icon.svg" width="38" height="38" alt="">TG Market Assistant</a>
       <a class="secondary" href="https://github.com/joinfraid2/tg-publisher/releases/latest">Версия для Windows</a>
     </header>
     <p id="app-status" class="status" role="status">Загружаю веб-версию…</p>
 
-    <section id="account" class="card" aria-labelledby="account-title">
+    <nav class="row tabs"><button id="find-tab">Объявления</button><button id="sell-tab">Публикация</button><button id="me-tab">Вход</button></nav>
+<section id="market">
+<div class="row spread"><h1>Объявления</h1><span id="mode">Демо · Нячанг</span></div>
+<details id="sources" hidden><summary>Группы для поиска</summary><div id="choices"></div><button id="sync" class="primary">Загрузить объявления</button></details>
+<p id="info" role="status">Пример на четырёх объявлениях. Войдите для поиска по своим группам.</p>
+<div class="filters">
+<label>Название<input id="term" type="search" placeholder="Модель или товар"></label>
+<label>Категория<select id="kind"><option value="">Все категории</option></select></label>
+<label>Район<select id="area"><option value="">Все районы</option><option>Север</option><option>Центр</option><option>Юг</option></select></label>
+<label>Тип<select id="deal"><option>Продажа</option><option>Бесплатно</option><option>Аренда</option></select></label>
+<label>От, ₫<input id="low" type="number" min="0" placeholder="0"></label>
+<label>До, ₫<input id="high" type="number" min="0" placeholder="Без лимита"></label>
+<label>За период<select id="period"><option value="30">30 дней</option><option value="7">7 дней</option><option value="1">Сутки</option></select></label>
+</div>
+<section class="analysis">
+<div><small id="basis"></small><strong id="median"></strong><span id="range"></span></div>
+<div><small id="tip"></small><div class="row"><button id="uncheck">Снять отметки</button><button class="primary" id="transfer">В черновик →</button></div></div>
+</section>
+<div class="row spread toolbar"><b id="count"></b><label><input id="likes" type="checkbox"> Избранное</label><label><input id="pics" type="checkbox"> С фото</label><select id="sort" aria-label="Сортировка"><option>Сначала новые</option><option>Сначала дешевле</option><option>Сначала дороже</option></select><button id="reset-market">Сбросить</button></div>
+<div id="tiles"></div><button id="more" hidden>Ещё объявления</button>
+</section>
+<section id="preview" class="card" hidden><h2>Черновик · демо</h2><label>Текст объявления<textarea id="trial" rows="5"></textarea></label><p>Демо без отправки. Для публикации войдите и сравните реальные объявления.</p></section>
+<dialog id="details"><button id="close-detail">Закрыть</button><div id="detail-content"></div></dialog>
+<section id="account" hidden class="card" aria-labelledby="account-title">
       <h1 id="account-title">Вход в Telegram</h1>
-      <p>Подключи личный аккаунт, чтобы отправить объявление в выбранные группы.</p>
+      <p>Один аккаунт для поиска и публикации. Группы выбираются отдельно.</p>
       <form id="login" autocomplete="off">
         <div class="fields">
           <label>API ID<input id="api-id" inputmode="numeric" pattern="[0-9]+" required></label>
