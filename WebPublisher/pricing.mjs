@@ -4,9 +4,21 @@ export const types = {
   'Бытовая техника': /чайник|вентилятор|холодильник|блендер|утюг|стирал|пылесос|мультиварк/i,
   'Мебель': /стол|стул|стуль|шкаф|диван|кроват|кресл/i,
   'Электроника': /телефон|ноутбук|айфон|iphone|samsung|наушник|монитор|планшет/i,
-  'Спорт': /велосипед|ракетк|гантел|бадминтон/i,
+  'Спорт': /велосипед|ракетк|гантел|бадминтон|бегов[а-яё]+[\s-]+дорожк|тренаж[её]р|тредмил|treadmill|walking[ -]?pad|велостанок|эллипсоид|степпер/i,
   'Жильё': /квартир|студи[яию]|апартамент|вилл[аыу]/i
 };
+// Prefer the first named item over amenities, contact details and pickup locations.
+function category(line) {
+  const text=line.replace(/(?:самовывоз|забрать|забирать|доставка)[^\n.!?]*/gi,' ')
+    .replace(/(?:^|\s)(?:для|из|в|по)\s+(?:квартир[а-я]*|студи[иью]|апартамент[а-я]*|вилл[а-я]*)(?![а-я])/gi,' ')
+    .replace(/телефон\s*(?::|для связи|\+?\d{5,})/gi,' ');
+  let best='Прочее', first=Infinity;
+  for(const [name,pattern] of Object.entries(types)){
+    const pos=text.search(pattern);
+    if(pos>=0 && pos<first){ best=name; first=pos; }
+  }
+  return best;
+}
 export function price(text) {
   const s=text.toLowerCase().replace(/[\u00a0\u202f]/g,' ');
   if (/\d\s*(?:к|k|млн|tr)?\s*[-–—]\s*\d|\$|₽|usd|рубл|\d\s*\/\s*\d/.test(s)) return null;
@@ -25,7 +37,7 @@ export function parse(post) {
   const lines=s.split(/[\n;]+/).map(x=>x.trim()).filter(Boolean);
   const split=lines.filter(l=>price(l)).length>1;
   return (split?lines:[s]).flatMap(line=>{
-    const cat=Object.keys(types).find(k=>types[k].test(line))||'Прочее';
+    const cat=category(line);
     const cost=price(line);
     const deal=/аренд|сдам|сдаю|прокат/i.test(s)?'Аренда':/даром|бесплатно/i.test(line)&&!cost?'Бесплатно':'Продажа';
     if(!cost&&(split||!/прода[мюе]|распрода|отдам|даром|бесплатно|сдам|сдаю/i.test(line)))return [];
