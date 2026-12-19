@@ -1,3 +1,4 @@
+import {engineBand} from './engine.mjs';
 import {search,saleMark} from './insights.mjs';
 import {parse} from './pricing.mjs';
 
@@ -7,7 +8,8 @@ export function blank(){
 }
 export function match(r,f){
   const q=(f.term||'').trim().toLowerCase();
-  return (!f.subtype||r.subtype===f.subtype)&&(!q||search(r,q))&&
+  return (!f.engine||(r.cat==='Мототранспорт'&&engineBand(r.cc)===f.engine))&&
+    (!f.subtype||r.subtype===f.subtype)&&(!q||search(r,q))&&
     (!f.kind||f.kind===r.cat)&&(!f.area||f.area===r.area)&&(!f.deal||f.deal===r.deal)&&
     ((!Number(f.low)&&!Number(f.high))||(r.prices?.length?r.prices:[r.cost]).some(n=>n!=null&&n>=Number(f.low||0)&&(!Number(f.high)||n<=Number(f.high))))&&
     Date.now()-r.date<=Number(f.period||30)*86400000&&(!f.pics||r.photos?.length);

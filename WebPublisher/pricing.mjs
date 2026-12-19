@@ -1,8 +1,9 @@
+import {engineSize} from './engine.mjs';
 import {saleMark} from './insights.mjs';
 export const types = {
   'Мотоаксессуары': /кофр|мотошлем|мотоперчат|мотокуртк|багажник|площадк[а-я]* givi|накладк[а-я]* на прибор|держател[а-я]* (?:для )?телефон[а-я]*[^\n]{0,35}(?:байк|мото|скутер)/i,
   'Дом и текстиль': /наволоч|наволок|подушк|одеял|постельн|простын|полотенц|штор[аыу]/i,
-  'Мототранспорт': /motorbike|motorcycle|scooter|xe máy|байк|мотоцикл|мопед|скутер|yamaha|sirius|honda|suzuki|wave|sym galaxy|сириус/i,
+  'Мототранспорт': /motorbike|motorcycle|scooter|xe máy|байк|мотоцикл|мопед|скутер|yamaha|sirius|honda|suzuki|wave|sym galaxy|сириус|\d{2,3}\s*(?:cc|сс|кубов)(?![а-яa-z])|\b(?:nvx|aerox|vario|pcx|roma se|lexi)\b/i,
   'Посуда': /кастрюл|сковород|посуд|тарелк|кружк|сотейник/i,
   'Бытовая техника': /чайник|вентилятор|холодильник|блендер|утюг|стирал|пылесос|мультиварк/i,
   'Мебель': /стол|стул|стуль|шкаф|диван|кроват|кресл/i,
@@ -103,7 +104,8 @@ export function adjusted(item,fix={}){
   const cost=deal==='Бесплатно'?0:rental?parts.monthly:price(item.line);
   const prices=!cost&&deal==='Продажа'&&!rental?(amounts(item.line)||[]):[];
   const hint=cost==null&&!prices.length?bikeHint(item.line,cat,deal):null;
-  return {...item,cat,deal,subtype,rental,cost,prices,hint,...parts,edited:cat!==item.autoCat||deal!==item.autoDeal};
+  const cc=cat==='Мототранспорт'?engineSize(item.line):null;
+  return {...item,cat,deal,subtype,rental,cost,prices,hint,cc,...parts,edited:cat!==item.autoCat||deal!==item.autoDeal};
 }
 function separate(lines){
   const result=[];

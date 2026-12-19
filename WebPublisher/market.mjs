@@ -62,16 +62,17 @@ export function createMarket(client,busy){
     return money(r.cost);
   }
   function describeItem(r){
-    return [r.cat,r.subtype,r.deal,r.edited?'исправлено':''].filter(Boolean).join(' · ');
+    return [r.cat,r.subtype,r.cat==='Мототранспорт'?(r.cc?r.cc.toLocaleString('ru')+' см³':'Объём не определён'):'',r.deal,r.edited?'исправлено':''].filter(Boolean).join(' · ');
   }
   let state=blank(),store,ticker,ready=false;
-  const filterIds=['kind','area','deal','subtype','term','period','low','high','sort'];
+  const filterIds=['kind','area','deal','subtype','engine','term','period','low','high','sort'];
   const checked=()=>[...$('choices').querySelectorAll(':checked')].map(x=>x.value);
   function filters(){
     const f=Object.fromEntries(filterIds.map(k=>[k,value(k)]));
     return {...f,pics:$('pics').checked,likes:$('likes').checked};
   }
   function apply(f){
+    $('engine').value='';
     for(const k of filterIds)if(f[k]!=null)$(k).value=f[k];
     $('pics').checked=!!f.pics;$('likes').checked=!!f.likes;
     picked.clear();limit=20;render();
@@ -144,7 +145,7 @@ export function createMarket(client,busy){
     $('watch-list').replaceChildren();$('inbox').replaceChildren();
     for(const f of state.watches){
       const d=node('div',null,'row watch');
-      d.append(button([f.term,f.kind,f.subtype,f.deal,f.area,f.low?'от '+f.low:'',f.high?'до '+f.high:'',f.period+' дн.',f.pics?'с фото':''].filter(Boolean).join(' · '),()=>{apply(f);persist()}),
+      d.append(button([f.term,f.kind,f.subtype,f.engine&&Array.from($('engine').options).find(o=>o.value===f.engine)?.text,f.deal,f.area,f.low?'от '+f.low:'',f.high?'до '+f.high:'',f.period+' дн.',f.pics?'с фото':''].filter(Boolean).join(' · '),()=>{apply(f);persist()}),
         button('Удалить',()=>{state.watches=state.watches.filter(x=>x!==f);persist();subscriptions()}));
       $('watch-list').append(d);
     }
@@ -558,6 +559,8 @@ export function createMarket(client,busy){
   function render(){
     showPending();
 
+    $('engine-label').hidden=value('kind')!=='Мототранспорт';
+    if($('engine-label').hidden)$('engine').value='';
     $('sub-label').hidden=value('kind')!=='Жильё';
     if($('sub-label').hidden)$('subtype').value='';
     const f=filters();
@@ -576,7 +579,7 @@ export function createMarket(client,busy){
       heart.classList.toggle('saved',saved.has(r.key));
       heart.setAttribute('aria-label','Избранное · '+r.title);
       heart.onclick=()=>{if(saved.has(r.key))for(const k of r.aliases)saved.delete(k);else saved.add(r.key);persist();render()};
-      open.append(cover(r),node('strong',amount(r)),node('span',r.title),node('small',describeItem(r)),node('small',r.area+' · '+new Date(r.date).toLocaleDateString('ru-RU')),node('small',r.source+(r.split?' · общее фото поста':'')));
+      open.append(cover(r),node('strong',amount(r)),node('span',r.title),node('small',describeItem(r),r.cat==='Мототранспорт'?'motor-info':''),node('small',r.area+' · '+new Date(r.date).toLocaleDateString('ru-RU')),node('small',r.source+(r.split?' · общее фото поста':'')));
       if(change(r))open.append(node('small',change(r),'delta'));
       open.onclick=()=>detail(r);
       el.append(open,heart,editButton(r));

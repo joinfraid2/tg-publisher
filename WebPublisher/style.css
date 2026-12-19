@@ -200,3 +200,4 @@ article.read .open-card>span,article.read .open-card>small{opacity:.72}
 #detail-content .tools button{font-size:.9rem;padding:8px 12px}
 .market-estimate{padding:12px;background:#132e2e;border-radius:12px;color:#9befd9;margin:12px 0}
 @media(max-width:540px){.read-badge,.sold-badge{top:9px;left:5px;font-size:.68rem;padding:4px 5px}.finder-nav label{font-size:.9rem}}
+#tiles .open-card small.motor-info{white-space:normal;overflow-wrap:anywhere}
