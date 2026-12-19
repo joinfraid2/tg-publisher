@@ -55,3 +55,19 @@ test('standalone grouped VND price without currency',()=>{
  for(const line of ['Пробег 8.500.000','19.12.2026','098.123.4567','8.500.000 $','8.500,000'])
   assert.equal(post('Продам хороший байк\n'+line)[0].cost,null);
 });
+test('bike shorthand stays separate from confirmed prices',()=>{
+ for(const [raw,value] of [['850',8500000],['8500',8500000],['85000',85000000]]){
+  const [r]=post('Продам хороший байк\n'+raw);
+  assert.deepEqual(r.hint,{raw,value});
+  assert.equal(r.cost,null);
+  assert.equal(stats([r]).n,0);
+ }
+ assert.equal(post('Продам скутер цена 8500')[0].hint.value,8500000);
+ for(const text of ['чайник','пылесос','кофр на байк','зеркало для скутера','байк на разбор','байк\nПробег:','байк\nАренда']){
+  assert.equal(post('Продам '+text+'\n8500')[0].hint,null,text);
+ }
+ for(const raw of ['2020','125','850 USD','8500 ₽','8500 км','8500 ₫','1,5 млн','850к','8500\n10 млн']){
+  assert.equal(post('Продам байк\n'+raw)[0].hint,null,raw);
+ }
+ assert.equal(post('Продам байк\n1,5 млн')[0].cost,1500000);
+});

@@ -74,6 +74,25 @@ function rentAmounts(text,pass){
   }
   return Object.fromEntries(Object.entries(sums).map(([k,v])=>[k,v.size===1?[...v][0]:null]));
 }
+// Guesses are display-only. Never mix them with quoted prices.
+function bikeHint(text,cat,deal){
+  if(cat!=='Мототранспорт'||deal!=='Продажа'||rent.test(text)||wanted.test(text)||free.test(text))return null;
+  if(!/байк|скутер|мопед|мотоцикл|sirius|сириус|nvx|sym galaxy|honda wave|yamaha (?:mio|janus|lexi)/i.test(text))return null;
+  if(/запчаст|разбор|на детали|слом|не на ходу|не завод|ремонт|залог|взнос|рассроч|за (?:день|сутки|месяц)|шлем|кофр|багажник|держател|колес|резин[ау]|аккумулятор|зеркал|амортизатор|глушител|карбюратор|вариатор|чехол|для (?:байка|скутера|мопеда|мотоцикла)|[$€₽₫đ£]|usd|eur|vnd|донг|доллар|рубл|бат[аов]*\s*$/i.test(text))return null;
+  if(amounts(text)?.length!==0)return null;
+  const candidates=[];
+  const lines=text.trim().split(/\n|;/);
+  for(const [i,line] of lines.entries()){
+    const m=line.trim().match(/(?:^|\s)(?:(цена|стоимость|отдам за|продам за)\s*[:—-]?\s*|^💰?\s*)([1-9]\d{2,4})[.!]?$/iu);
+    if(!m)continue;
+    const n=Number(m[2]);
+    if(!m[1]&&(i!==lines.length-1||/(?:пробег|год|номер|телефон|одометр|кубатура|км)\s*[:—-]?\s*$/i.test(lines[i-1]||'')))continue;
+    if((n>=1900&&n<=2099)||(!m[1]&&n<=300)||n%10!==0)continue;
+    const value=n*(n<1000?10000:1000);
+    if(value>=2000000)candidates.push({raw:m[2],value});
+  }
+  return candidates.length===1?candidates[0]:null;
+}
 export function adjusted(item,fix={}){
   const cat=fix.cat||item.autoCat,deal=fix.deal||item.autoDeal;
   const housing=cat==='Жильё';
@@ -82,7 +101,8 @@ export function adjusted(item,fix={}){
   const parts=rental?rentAmounts(item.line,deal==='Переуступка'):{monthly:null,deposit:null,fee:null};
   const cost=deal==='Бесплатно'?0:rental?parts.monthly:price(item.line);
   const prices=!cost&&deal==='Продажа'&&!rental?(amounts(item.line)||[]):[];
-  return {...item,cat,deal,subtype,rental,cost,prices,...parts,edited:cat!==item.autoCat||deal!==item.autoDeal};
+  const hint=cost==null&&!prices.length?bikeHint(item.line,cat,deal):null;
+  return {...item,cat,deal,subtype,rental,cost,prices,hint,...parts,edited:cat!==item.autoCat||deal!==item.autoDeal};
 }
 function separate(lines){
   const result=[];
@@ -107,7 +127,7 @@ export function parse(post){
   const split=products.length>1;
   return (split?products:[s]).flatMap((line,index)=>{
     const {cat,deal}=split?classify(line):main;
-    if(!price(line)&&!(amounts(line)?.length>1)&&(split||(!sale.test(line)&&!rent.test(line)&&!free.test(line)&&!transfer.test(line)&&!(deal==='Спрос'&&cat!=='Прочее')&&!/отдам/i.test(line))))return [];
+    if(!price(line)&&!bikeHint(line,cat,deal)&&!(amounts(line)?.length>1)&&(split||(!sale.test(line)&&!rent.test(line)&&!free.test(line)&&!transfer.test(line)&&!(deal==='Спрос'&&cat!=='Прочее')&&!/отдам/i.test(line))))return [];
     if(deal==='Спрос'&&cat==='Прочее'&&!/куплю|сниму/i.test(line))return [];
     const title=line.split('\n')[0].replace(/^прода[мю]\s+/i,'').slice(0,110);
     const key=JSON.stringify([String(post.author||post.source),line.toLowerCase().replace(/\s+/g,' ').trim()]);
