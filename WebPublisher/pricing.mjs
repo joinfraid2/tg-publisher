@@ -30,6 +30,11 @@ function amounts(text) {
     const scale=/^(м|tr)/.test(m[2])?1e6:/^[ктk]/.test(m[2])?1e3:1;
     if(n>0&&n*scale<1e13) nums.add(Math.round(n*scale));
   }
+  // A grouped amount on its own line is common in local listings.
+  for (const line of s.split(/[\n;]+/)) {
+    const bare = line.trim().match(/^(?:💰\s*)?(?:(?:цена|стоимость)\s*[:—-]?\s*)?([1-9]\d{0,2}([., ])\d{3}\2\d{3})$/u);
+    if (bare) nums.add(Number(bare[1].replace(/[ .,]/g,'')));
+  }
   return [...nums];
 }
 export function price(text){
