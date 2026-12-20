@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.12.1</title>
+  <title>TG Market Assistant 1.13</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
@@ -27,9 +27,9 @@
     <p id="app-status" class="status" role="status">Загружаю веб-версию…</p>
 
     <dialog id="directory" aria-labelledby="dir-title">
-      <div class="row spread"><h2 id="dir-title">Нячанг · Каталог групп</h2><button id="dir-close">Закрыть</button></div>
+      <div class="row spread"><h2 id="dir-title">Каталог групп Вьетнама</h2><button id="dir-close">Закрыть</button></div>
       <p id="dir-help" class="hint"></p>
-      <div class="row dir-input"><label>Подборка<select id="dir-filter"><option value="">Все группы</option><option value="start">Для старта</option></select></label>
+      <div class="row dir-input"><label>Город<select id="dir-city"></select></label><label>Подборка<select id="dir-filter"><option value="">Все группы</option><option value="start">Для старта</option></select></label>
       <label>Поиск<input type="search" id="dir-search" placeholder="Название, тема или @адрес"></label></div>
       <div class="row spread"><small id="dir-count"></small><button id="dir-refresh">Обновить мои группы</button></div>
       <div id="dir-actions" hidden><div class="row"><button id="dir-pick">Выбрать доступные в подборке</button><button id="dir-clear">Снять все</button></div>
@@ -57,10 +57,12 @@
 <button id="mygroups" data-icon="users"><span class="wide-name">Мои группы</span><span class="short-name">Группы</span></button>
 <button id="alerts" data-icon="bell">Подписки <span id="badge"></span></button>
 </nav><small>Категории</small><div id="categories"></div>
-<button id="dir-find">Каталог групп Нячанга</button>
+
 </aside>
 <div class="results">
 <input id="likes" type="checkbox" hidden><span id="mode" hidden></span>
+<div class="city-bar"><label data-icon="pin"><select id="finder-city" aria-label="Город поиска"></select></label>
+<button id="dir-find">Рекомендуемые группы</button></div>
 <div class="searchbar"><label data-icon="search"><input id="term" type="search" aria-label="Поиск" placeholder="Что вы ищете?"></label>
 <button id="search-now" class="primary">Найти</button><button id="refine" data-icon="tune" aria-controls="refinements" aria-expanded="false">Фильтры</button></div>
 <div class="quick-refresh">
@@ -68,7 +70,7 @@
   <button id="quick-ads" title="Проверить новые сообщения в выбранных группах">Обновить объявления</button>
 </div>
 <p class="hint" id="favorites-tip" hidden>Избранное из выбранных групп за 30 дней. Чтобы вернуться к поиску, снова нажмите «Избранное».</p>
-<details id="sources" hidden><summary>Мои группы · источники объявлений</summary><div class="source-fields">
+<details id="sources" hidden><summary>Мои группы · <span id="source-city">Нячанг</span></summary><p class="hint">Для каждого города сохраняется свой выбор. В личных группах проверьте город вручную.</p><div class="source-fields">
 <label>Папка Telegram<select id="finder-folder"><option value="">Все группы</option></select></label>
 <label>Поиск по группам<input type="search" id="finder-name" placeholder="Название группы"></label>
 <label>Сообщений на группу<select id="depth"><option>100</option><option selected>300</option><option>500</option><option>1000</option><option>2000</option></select></label></div>
@@ -116,7 +118,7 @@
 
 </details>
 <div class="results-bar"><h1 id="heading">Объявления</h1><span id="count"></span>
-<span class="city" data-icon="pin">Нячанг</span><select id="sort" aria-label="Сортировка"><option>Сначала новые</option><option>Сначала дешевле</option><option>Сначала дороже</option></select>
+<select id="sort" aria-label="Сортировка"><option>Сначала новые</option><option>Сначала дешевле</option><option>Сначала дороже</option></select>
 <div class="switch"><button id="grid" aria-label="Плитка" data-icon="grid" aria-pressed="true"></button><button id="list" aria-label="Список" data-icon="list" aria-pressed="false"></button></div></div>
 <div id="tiles"></div><button id="more" hidden>Ещё объявления</button></div>
 </section>

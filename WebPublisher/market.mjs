@@ -1,3 +1,4 @@
+import {cities,defaultCity,fillCities,linkGroups} from './directory.mjs';
 import {recognize} from './recognize.mjs';
 import {saleMark,similar,bySeller,authorKnown,estimate} from './insights.mjs';
 import {loadMode,blank,match,combine,fetchFeed,ageLimit} from './catalog.mjs';
@@ -214,7 +215,52 @@ export function createMarket(client,busy){
   function describeItem(r){
     return [r.cat,r.subtype,r.cat==='Мототранспорт'?(r.cc?r.cc.toLocaleString('ru')+' см³':'Объём не определён'):'',r.deal,r.edited?'исправлено':''].filter(Boolean).join(' · ');
   }
-  let state=blank(),store,ticker,ready=false;
+  let state=blank(),store,ticker,ready=false,switching=false;
+  const citySelect=$('finder-city');
+  fillCities(citySelect);
+  const activeCity=()=>state.city||defaultCity;
+  function cityLabel(){
+    citySelect.value=activeCity();
+    $('source-city').textContent=activeCity();
+    $('mode').textContent='Telegram · '+activeCity();
+  }
+  // Keep one cache per Telegram group. Only selections and search settings
+  // change with the city. Never copy cached posts into the preferences record.
+  const localFields=['ids','folder','filters','depth','watches','inbox','lastSync','report','includeClosed','hideRead'];
+  async function changeCity(city){
+    if(!cities.includes(city)||!ready||switching||running||busy()||loading()){
+      cityLabel();return false;
+    }
+    if(city===activeCity())return true;
+    persist();
+    const profiles=state.profiles??={};
+    profiles[activeCity()]=Object.fromEntries(localFields.map(k=>[k,state[k]]));
+    const target={...blank(),...profiles[city]};
+    delete profiles[city];
+    for(const k of localFields)state[k]=target[k];
+    state.city=city;
+    const gen=++version;
+    switching=true;ready=false;clearInterval(ticker);
+    rows=[];pending=null;priorKeys.clear();
+    cityLabel();refreshState();
+    $('finder-name').value='';$('sources').open=false;$('monitor').open=false;
+    $('depth').value=state.depth;
+    reset();apply(state.filters);showReport();subscriptionsAfterSwitch();
+    $('info').textContent='Загружаем подборку · '+city;
+    try{
+      await sources(groups,folders);
+      return gen===version;
+    }finally{
+      if(gen===version){switching=false;refreshState()}
+    }
+  }
+  function subscriptionsAfterSwitch(){
+    $('hide-read').checked=!!state.hideRead;
+    $('include-closed').checked=!!state.includeClosed;
+    $('watch-list').replaceChildren();$('inbox').replaceChildren();$('badge').textContent='';
+  }
+  citySelect.onchange=()=>changeCity(citySelect.value);
+
   const filterIds=['kind','area','deal','subtype','engine','term','period','low','high','sort'];
   const checked=()=>[...$('choices').querySelectorAll(':checked')].map(x=>x.value);
   function filters(){
@@ -231,6 +277,7 @@ export function createMarket(client,busy){
   }
   function persist(data=false){
     if(!ready||!owner)return;
+    state.hideRead=$('hide-read').checked;state.includeClosed=$('include-closed').checked;
     state.filters=filters();state.saved=[...saved];state.seen=[...seen];state.depth=value('depth');
     state.ids=checked();state.folder=value('finder-folder');state.interval=value('interval-find');
     const {feeds,...prefs}=state;
@@ -249,6 +296,8 @@ export function createMarket(client,busy){
       if(owner!==current)return;
       store=local;
       state={...blank(),...prefs,feeds:feeds||{}};
+      if(!cities.includes(state.city))state.city=defaultCity;
+      cityLabel();subscriptionsAfterSwitch();
       // Refresh cached price fields before building duplicate groups and price history.
       for(const feed of Object.values(state.feeds)){
         feed.items=feed.items.map(item=>adjusted(item));
@@ -336,7 +385,7 @@ export function createMarket(client,busy){
   $('interval-find').onchange=()=>{schedule();persist()};
   $('erase-catalog').onclick=()=>{
     if(running||loading()||!confirm('Удалить объявления, журнал, историю цен, избранное, подписки и настройки поиска этого аккаунта? Ручные исправления сохранятся.'))return;
-    state=blank();saved.clear();seen.clear();rows=[];pending=null;clearInterval(ticker);
+    state={...blank(),city:activeCity()};saved.clear();seen.clear();rows=[];pending=null;clearInterval(ticker);
     for(const url of media.values())URL.revokeObjectURL(url);
     media.clear();photoRequests.clear();$('detail-content').replaceChildren();
     $('depth').value='300';$('interval-find').value='15';$('finder-folder').value='';$('finder-name').value='';
@@ -460,12 +509,12 @@ export function createMarket(client,busy){
     picked.clear();limit=20;render();
   }
   function clean(){
-    priceDialog.close();closeFilters();clearProgress();running=false;pending=null;due=0;ready=false;clearInterval(ticker);store=null;state=blank();priorKeys.clear();photoRequests.clear();
+    switching=false;priceDialog.close();closeFilters();clearProgress();running=false;pending=null;due=0;ready=false;clearInterval(ticker);store=null;state=blank();priorKeys.clear();photoRequests.clear();
     $('sources').querySelectorAll('input,select,#mark-shown,#clear-all').forEach(x=>x.disabled=false);
     $('refresh-all').disabled=false;$('cache-note').textContent='';$('interval-find').value='15';$('depth').value='300';
     $('watch-list').replaceChildren();$('inbox').replaceChildren();$('badge').textContent='';
     $('changes').close();$('read-report').close();$('changes-list').replaceChildren();showReport();
-    version++;owner='';$('fix').close();visible=[];folders=[];$('finder-folder').replaceChildren(new Option('Все группы',''));$('finder-name').value='';$('marked').textContent='';saved.clear();seen.clear();picked.clear();rows=[];groups=[];until=0;
+    cityLabel();refreshState();version++;owner='';$('fix').close();visible=[];folders=[];$('finder-folder').replaceChildren(new Option('Все группы',''));$('finder-name').value='';$('marked').textContent='';saved.clear();seen.clear();picked.clear();rows=[];groups=[];until=0;
     for(const url of media.values())URL.revokeObjectURL(url);
     media.clear();$('details').close();$('detail-content').replaceChildren();$('choices').replaceChildren();$('sync').disabled=false;
   }
@@ -496,8 +545,10 @@ export function createMarket(client,busy){
   };
   // Keep shortcuts in sync with the existing progress and publication controls.
   function refreshState(){
-    $('quick-groups').disabled=$('reload-find').disabled||$('reload').disabled||running;
-    $('quick-ads').disabled=$('sync').disabled||running;
+    citySelect.disabled=!ready||switching||running||$('reload').disabled||$('reload-find').disabled;
+    $('dir-find').disabled=switching||running||$('reload-find').disabled;
+    $('quick-groups').disabled=switching||$('reload-find').disabled||$('reload').disabled||running;
+    $('quick-ads').disabled=switching||$('sync').disabled||running;
     $('quick-ads').textContent=running?'Обновляем объявления…':'Обновить объявления';
   }
   const refreshObserver=new MutationObserver(refreshState);
@@ -522,9 +573,19 @@ export function createMarket(client,busy){
     $('finder-folder').replaceChildren(new Option('Все группы',''),...folders.map(f=>new Option(f.title,f.id)));
     if(folders.some(f=>f.id===prior))$('finder-folder').value=prior;
     const ids=new Set(ready?checked():state.ids);
+    const known=new Map(linkGroups(list).filter(e=>e.group).map(e=>[e.group.id,e.city]));
+    // Migrate pre-city selections by public @username. Unknown/private chats
+    // remain available for manual selection in any city.
+    for(const id of ids){
+      const other=known.get(id);
+      if(!other||other===activeCity())continue;
+      const profile=((state.profiles??={})[other]??={ids:[]});
+      if(!profile.ids.includes(id))profile.ids.push(id);
+    }
     groups=list;
     $('choices').replaceChildren();
     for(const g of list){
+      if(known.has(g.id)&&known.get(g.id)!==activeCity())continue;
       const l=node('label'),c=node('input');c.type='checkbox';c.value=g.id;c.checked=ids.has(g.id);
       l.append(c,' '+g.title);$('choices').append(l);
     }
@@ -533,17 +594,22 @@ export function createMarket(client,busy){
       if(!groups.some(g=>g.id===id))delete state.feeds[id];
       else feed.items=feed.items.filter(r=>r.date>Date.now()-ageLimit);
     }
-    ready=true;
-    await rebuild(checked(),version);
-    if(!ready)return;
+    const gen=version;
+    ready=true;refreshState();
+    await rebuild(checked(),gen);
+    if(!ready||gen!==version)return;
     persist(true);schedule();
     if(rows.length)$('sources').open=false;
+    if(!checked().length){
+      $('info').textContent=activeCity()+' · Выберите «Рекомендуемые группы» или отметьте свои группы для поиска.';
+      return;
+    }
     $('info').textContent=rows.length?'Из локальной базы: '+rows.length+' · Нажмите «Обновить объявления», чтобы проверить новые сообщения.':list.length?'До 30 дней истории. Загрузятся все отмеченные группы, включая скрытые фильтром.':'Доступных групп нет.';
   }
   $('sync').onclick=()=>sync(false);
   $('refresh-all').onclick=()=>sync(true);
   async function sync(full,background=false){
-    if(running||loading()||!ready)return;
+    if(switching||running||loading()||!ready)return;
     const ids=checked(),chosen=groups.filter(g=>ids.includes(g.id));
     if(!chosen.length){$('info').textContent='Сначала выберите группы.';return}
     if(busy()||Date.now()<until){$('info').textContent=busy()?'Дождитесь окончания публикации.':'Пауза Telegram до '+new Date(until).toLocaleTimeString();return}
@@ -919,8 +985,8 @@ export function createMarket(client,busy){
   for(const id of ['clear-all','mark-shown'])$(id).addEventListener('click',()=>persist());
   for(const el of document.querySelectorAll('.filters input,.filters select,#term,#sort,#likes,#pics,#hide-read,#include-closed'))el.oninput=()=>{if(el.id!=='sort')recent=false;if(el.id!=='likes'&&el.id!=='sort')$('likes').checked=false;limit=20;render();persist()};
   tab('account');
-  function addGroups(ids){
-    if(!ready||running||loading()||!ids.length)return false;
+  async function addGroups(ids,city=activeCity()){
+    if(!ids.length||!await changeCity(city))return false;
     const wanted=new Set(ids);
     $('finder-folder').value='';$('finder-name').value='';
     for(const c of $('choices').querySelectorAll('input'))if(wanted.has(c.value))c.checked=true;
@@ -949,7 +1015,7 @@ export function createMarket(client,busy){
     }
     return stats;
   }
-  return {groups:sources,addGroups,directoryStats,selection:()=>new Set(checked()),updating:()=>running,async connected(account){
+  return {groups:sources,addGroups,directoryStats,selection:()=>new Set(checked()),updating:()=>running||switching,async connected(account){
     clean();owner=String(account);$('tabs').hidden=false;$('me-tab').textContent='Аккаунт';$('mode').textContent='Telegram · Нячанг';$('sources').hidden=false;$('sources').open=true;$('info').textContent='Загрузка групп…';reset();tab('market');await restore(account);
   },logout(){
     clean();$('tabs').hidden=true;$('sources').hidden=true;$('info').textContent='';reset();tab('account');

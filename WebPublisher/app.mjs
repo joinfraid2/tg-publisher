@@ -1019,8 +1019,8 @@ function directorySession(){
   return {groups,logged:Boolean(account&&client),blocked,ids:market.selection(),
     get stats(){return cachedStats??=market.directoryStats()}};
 }
-async function directorySet(ids){
-  const proposed=window.prompt('Название набора. Проверьте правила каждой группы перед отправкой.','Нячанг · Барахолки');
+async function directorySet(ids,city){
+  const proposed=window.prompt('Название набора. Проверьте правила каждой группы перед отправкой.',city+' · Барахолки');
   if(proposed===null)return '';
   const name=safeName(proposed);
   if(!name)return 'Введите название длиной от 1 до 80 символов.';

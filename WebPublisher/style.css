@@ -517,3 +517,30 @@ body:has(dialog[open]){overflow:hidden}
   #tiles .card-tools :is(button,label){display:flex;align-items:center;gap:7px;min-height:44px;font-size:14px;width:100%;margin:0}
   #tiles article:has(.card-tools[open]) .open-card>strong{padding-right:0}
 }
+
+/* City workspace and group discovery */
+.city-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 12px}
+.city-bar label{margin:0;gap:5px;min-width:0;color:#9bcaff}
+#market #finder-city{width:auto;max-width:100%;min-width:0;margin:0;background:transparent;border:0;color:#f1f7ff;font-weight:600;font-size:16px;padding:4px;cursor:pointer}
+#finder-city option{background:#132742}
+#market .city-bar #dir-find{display:flex;align-items:center;color:#acd0ff;background:#142b50;border:1px solid #335581;padding:8px 14px;border-radius:9px}
+#dir-list article{background:#102039}
+#dir-list article:has(:checked){background:#15335e;border-color:#488dff}
+#dir-list p{color:#c2d2eb}
+#dir-list small{color:#acc1e2}
+#dir-list a{overflow-wrap:anywhere}
+#dir-list label:has(input){cursor:pointer}
+#dir-list input{width:18px;height:18px;accent-color:#3980ff;flex:none}
+@media(max-width:780px){
+  .city-bar{order:-4;margin-bottom:9px}
+  #market .city-bar #dir-find{font-size:13px;padding:8px;min-height:41px}
+  #market #finder-city{min-height:41px;height:auto;font-size:15px}
+  .city-bar label svg{width:16px}
+  #directory .dir-input{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .dir-input label:last-child{grid-column:1/-1}
+  #directory .dir-input :is(select,input){width:100%;height:44px}
+}
+@media(max-width:380px){
+  .city-bar label svg{display:none}
+  #market .city-bar #dir-find{max-width:55%;font-size:12px}
+}
