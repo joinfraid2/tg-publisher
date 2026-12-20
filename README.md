@@ -1,41 +1,34 @@
-# TG Publisher
+# TG Market Assistant
 
-[Открыть веб-версию TG Publisher](https://joinfraid2.github.io/tg-publisher/)
+Поиск и публикация объявлений в группах Telegram. Для Нячанга есть подборка групп, фильтры по районам и распознавание цен в донгах.
 
-Приложение для Windows, которое помогает разместить объявление с текстом и фотографиями в выбранных группах Telegram от имени личного аккаунта. Перед отправкой можно проверить список групп и задать паузу между публикациями.
+[Открыть приложение](https://tg-market-assistant.joinfraid2.workers.dev/) · [Исходный код и инструкция](https://github.com/joinfraid2/tg-publisher/tree/tg-market-assistant/WebPublisher) · [Лицензия MIT](https://github.com/joinfraid2/tg-publisher/blob/tg-market-assistant/WebPublisher/LICENSE) · [Сообщить об ошибке](https://github.com/joinfraid2/tg-publisher/issues)
 
-**[Скачать TG Publisher 1.17 для Windows x64 (.exe)](https://github.com/joinfraid2/tg-publisher/releases/download/v1.17.0/TG_Publisher_1_17.exe)**
+**Finder** собирает объявления из выбранных групп, объединяет повторы и показывает историю цен. Можно сохранить фильтр, добавить товар в избранное или сравнить несколько предложений.
 
-## Быстрый старт
+**Publisher** помогает подготовить объявление, выбрать группы и проверить отправку. Публикация идёт от вашего личного аккаунта. Соблюдайте правила групп и ограничения Telegram.
 
-1. Скачайте EXE по ссылке выше и откройте его на Windows x64. Python уже входит в сборку.
-2. Получите `API ID` и `API hash` в [my.telegram.org](https://my.telegram.org/) в разделе **API development tools**. Введите их и номер телефона. Telegram запросит одноразовый код и, при включённой двухэтапной аутентификации, облачный пароль.
-3. Введите описание, добавьте фото, выберите группы и подтвердите публикацию.
+## Запуск на своём компьютере
 
-Подробности доступны в кнопке **«Как начать»** и в [инструкции](TelegramPublisher/README.txt).
-
-## Возможности
-
-- Папки Telegram, поиск по группам и выбор получателей перед отправкой.
-- Локальные шаблоны с фото, автоматическое сжатие копий перед загрузкой и журнал публикаций.
-- Предпросмотр объявления, управление порядком фотографий и сохранённые наборы групп.
-- Планировщик разовых публикаций с календарём, выбором времени и редактированием заданий.
-- Настраиваемая пауза, остановка очереди и защита от случайных повторов.
-- Возобновление прерванной очереди из журнала с сохранённым текстом, фотографиями и списком оставшихся групп.
-- Выход с завершением текущего сеанса TG Publisher через Telegram.
-
-## Данные и правила
-
-TG Publisher — стороннее приложение, использующее API Telegram. Публикуйте объявления в группах, где это разрешено, и соблюдайте [условия Telegram](https://telegram.org/tos) и [условия API](https://core.telegram.org/api/terms).
-
-EXE обычно сохраняет настройки, шаблоны и сессию в `%LOCALAPPDATA%\TG Publisher\data`. Если рядом с EXE уже есть папка `data`, приложение использует её. Эта папка содержит личные сведения и файл сессии. При передаче программы достаточно переслать EXE.
-
-## Запуск из исходников
-
-Для Windows с Python 3.12 запустите `TelegramPublisher/install.bat`, затем `TelegramPublisher/start.bat`.
-
-Сборка самостоятельного EXE выполняется из корня репозитория. Потребуются Python 3.12 и Go 1.23 или новее.
+Проверено с Node.js 24. Для локального сервера в примере используется Python 3. Во время сборки потребуется интернет для загрузки весов MobileNet.
 
 ```sh
-python windows-build/build.py --output TG_Publisher_1_17.exe
+git clone --branch tg-market-assistant --single-branch https://github.com/joinfraid2/tg-publisher.git
+cd tg-publisher/WebPublisher
+npm ci --ignore-scripts
+npm test
+npm run build
+python -m http.server 8080 --bind 127.0.0.1 --directory dist
 ```
+
+Откройте [localhost:8080](http://localhost:8080) в отдельной вкладке. Для размещения на своём сервере используйте содержимое `dist/` и отдельный HTTPS-адрес.
+
+## Участие в проекте
+
+Для изменений веб-приложения создавайте pull request в ветку `tg-market-assistant`. Проверьте тесты и сборку. Для исправлений распознавания цен или категорий добавьте тест с вымышленным примером.
+
+В описании ошибки укажите браузер, шаги, ожидаемый и фактический результат. Не прикладывайте данные входа, сессии, личные сообщения, ссылки на закрытые группы или необработанные журналы.
+
+## Лицензия
+
+Авторский код TG Market Assistant в каталоге `WebPublisher/` ветки `tg-market-assistant` распространяется под [MIT](https://github.com/joinfraid2/tg-publisher/blob/tg-market-assistant/WebPublisher/LICENSE). Лицензия не распространяется на другие приложения репозитория. Сторонние библиотеки, веса модели и шрифты сохраняют свои лицензии. См. [Inter](https://github.com/joinfraid2/tg-publisher/blob/tg-market-assistant/WebPublisher/fonts/inter-LICENSE.txt) и [Oswald](https://github.com/joinfraid2/tg-publisher/blob/tg-market-assistant/WebPublisher/fonts/oswald-LICENSE.txt).
