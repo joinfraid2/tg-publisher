@@ -10,7 +10,7 @@ export function match(r,f){
   const q=(f.term||'').trim().toLowerCase();
   return (!f.engine||(r.cat==='Мототранспорт'&&engineBand(r.cc)===f.engine))&&
     (!f.subtype||r.subtype===f.subtype)&&(!q||search(r,q))&&
-    (!f.kind||f.kind===r.cat)&&(!f.area||f.area===r.area)&&(!f.deal||f.deal===r.deal)&&
+    (!f.kind||f.kind===r.cat)&&(!f.area||f.area===r.area)&&(f.kind==='Жильё'||!f.deal||f.deal===r.deal)&&
     ((!Number(f.low)&&!Number(f.high))||(r.prices?.length?r.prices:[r.cost]).some(n=>n!=null&&n>=Number(f.low||0)&&(!Number(f.high)||n<=Number(f.high))))&&
     Date.now()-r.date<=Number(f.period||30)*86400000&&(!f.pics||r.photos?.length);
 }
@@ -49,16 +49,44 @@ export function combine(records){
   }
   return hits.map(h=>({...h.item,key:h.key,aliases:h.aliases,history:h.history.slice(-20)}));
 }
-export async function fetchFeed(api,g,old,depth,full,check){
-  const minId=full?0:old?.cursor||0;
-  const options=minId?{minId,reverse:true,limit:depth,waitTime:1}:{limit:depth,waitTime:1};
+export function loadMode(old,depth,full,background=false){
+  if(full)return 'Перечитывание';
+  if(!old?.cursor)return 'Первая загрузка';
+  if(!background&&(!old.depth||depth>old.depth))return 'Проверка глубины';
+  return 'Только новые';
+}
+// The Telegram iterator may finish after a short server page. Continue from
+// the last ID until the requested depth, the time boundary or an empty page.
+async function* history(api,peer,depth,minId){
+  // A reverse tail can include IDs already seen on the previous page.
+  // Restart the iterator at each new cursor to skip overlap without
+  // terminating before the unseen end of that page.
+  let offsetId=minId,left=depth;
+  while(left>0){
+    const options={limit:minId?Math.min(100,left):left,waitTime:1};
+    if(minId)Object.assign(options,{minId:offsetId,reverse:true});
+    else if(offsetId)options.offsetId=offsetId;
+    const previous=offsetId,remaining=left;
+    for await(const message of api.iterMessages(peer,options)){
+      if(minId?message.id<=offsetId:previous&&message.id>=previous)continue;
+      offsetId=message.id;
+      yield message;
+      if(--left===0)return;
+    }
+    if(previous===offsetId||(minId&&remaining-left<options.limit))return;
+    await new Promise(resolve=>setTimeout(resolve,1000));
+  }
+}
+export async function fetchFeed(api,g,old,depth,full,check,background=false){
+  const mode=loadMode(old,depth,full,background);
+  const minId=mode==='Только новые'?old.cursor:0;
   const albums=new Map();
-  let cursor=minId,read=0;
-  for await(const m of api.iterMessages(g.peer,options)){
-    if(m.id<=minId)continue;
-    if(!check())throw Error('cancelled');
+  let cursor=minId,read=0,boundary=false,oldest=Infinity;
+  for await(const m of history(api,g.peer,depth,minId)){
+    if(!check(read+1))throw Error('cancelled');
     cursor=Math.max(cursor,m.id);read++;
-    if(m.date*1000<Date.now()-ageLimit){if(minId)continue;break}
+    oldest=Math.min(oldest,m.id);
+    if(m.date*1000<Date.now()-ageLimit){if(minId)continue;boundary=true;break}
     if(m.noforwards)continue;
     const id=m.groupedId?'a'+String(m.groupedId):'m'+m.id;
     if(!albums.has(id))albums.set(id,{pid:g.id+':'+id,gid:g.id,mid:m.id,photos:[],source:g.title,text:'',date:m.date*1000,forwarded:Boolean(m.fwdFrom),author:m.senderId?.toString()||g.id});
@@ -70,7 +98,9 @@ export async function fetchFeed(api,g,old,depth,full,check){
     }
   }
   const previous=new Map((old?.items||[]).map(r=>[r.pid+'#'+r.index,r]));
-  const items=minId?[...previous.values()].filter(r=>r.date>Date.now()-ageLimit):[];
+  const retainOlder=mode==='Проверка глубины'&&read===depth&&!boundary;
+  const items=[...previous.values()].filter(r=>(minId||retainOlder&&r.mid<oldest)&&r.date>Date.now()-ageLimit);
+  const retained=items.length;
   for(const post of albums.values()){
     post.photos.sort((a,b)=>a-b);
     const parsed=parse(post);
@@ -88,5 +118,7 @@ export async function fetchFeed(api,g,old,depth,full,check){
       items.push(item);
     }
   }
-  return {cursor,items,read,more:Boolean(minId&&read===depth)};
+  const reason=boundary?'граница 30 дней':read===depth?'достигнут лимит':minId?'новых больше нет':'конец доступной истории';
+  return {cursor,items,read,mode,reason,parsed:items.length-retained,
+    depth:minId?old.depth:depth,more:Boolean(minId&&read===depth)};
 }
