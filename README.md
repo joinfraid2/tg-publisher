@@ -1,3 +1,17 @@
+# TG Market Assistant
+
+Поиск и публикация объявлений в группах Telegram. Для Нячанга есть подборка групп, фильтры по районам и распознавание цен в донгах.
+
+[Открыть приложение](https://tg-market-assistant.joinfraid2.workers.dev/) · [Исходный код и инструкция](https://github.com/joinfraid2/tg-publisher/tree/tg-market-assistant/WebPublisher) · [Лицензия MIT](https://github.com/joinfraid2/tg-publisher/blob/tg-market-assistant/WebPublisher/LICENSE) · [Сообщить об ошибке](https://github.com/joinfraid2/tg-publisher/issues)
+
+**Finder** собирает объявления из выбранных групп, объединяет повторы и показывает историю цен. Можно сохранить фильтр, добавить товар в избранное или сравнить несколько предложений.
+
+**Publisher** помогает подготовить объявление, выбрать группы и проверить отправку. Публикация идёт от вашего личного аккаунта. Соблюдайте правила групп и ограничения Telegram.
+
+Для локальной сборки [откройте инструкцию](https://github.com/joinfraid2/tg-publisher/tree/tg-market-assistant/WebPublisher#запуск-на-своём-компьютере). Веб-приложение разрабатывается в ветке `tg-market-assistant`. MIT относится только к авторскому коду этого веб-приложения.
+
+---
+
 # TG Publisher
 
 [Открыть веб-версию TG Publisher](https://joinfraid2.github.io/tg-publisher/)
