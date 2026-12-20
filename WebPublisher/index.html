@@ -2,11 +2,11 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.11.3</title>
+  <title>TG Market Assistant 1.12</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
@@ -15,7 +15,7 @@
   <p id="boot-status" class="boot-status" role="status" hidden></p>
   <main id="app" hidden inert>
     <header class="masthead">
-      <a class="brand" href="./"><img src="./icon.svg" width="38" height="38" alt="">TG Market Assistant</a>
+      <a class="brand" href="./" aria-label="TG Market Assistant"><img src="./icon.svg" width="38" height="38" alt="">TG Market Assistant</a>
       <nav id="tabs" class="row tabs" hidden><button id="find-tab">Finder</button><button id="sell-tab">Publisher</button><button id="me-tab">Вход</button></nav><details class="extras"><summary>Помощь</summary><div><button id="dir-open">Каталог групп</button><button id="how">Как пользоваться</button><a class="secondary" href="https://github.com/joinfraid2/tg-publisher/releases/latest">Версия для Windows</a>
     </div></details></header>
     <aside id="load-box" hidden aria-label="Ход загрузки">
@@ -51,12 +51,12 @@
 
 <section id="market" hidden>
 <aside class="rail">
-<button id="browse" data-icon="ads">Объявления</button>
+<nav class="destinations" aria-label="Разделы Finder"><button id="browse" data-icon="ads"><span class="wide-name">Объявления</span><span class="short-name">Лента</span></button>
 <button id="stars" data-icon="heart">Избранное <span id="favorites-label"></span></button>
 <button id="recent" data-icon="time">История</button>
-<button id="mygroups" data-icon="users">Мои группы</button>
+<button id="mygroups" data-icon="users"><span class="wide-name">Мои группы</span><span class="short-name">Группы</span></button>
 <button id="alerts" data-icon="bell">Подписки <span id="badge"></span></button>
-<small>Категории</small><div id="categories"></div>
+</nav><small>Категории</small><div id="categories"></div>
 <button id="dir-find">Каталог групп Нячанга</button>
 </aside>
 <div class="results">
@@ -77,13 +77,14 @@
 <p class="hint" id="depth-hint">Лимит действует на сообщения каждой группы за 30 дней. Для проверки старых сообщений нажмите «Перечитать историю».</p>
 <div class="row"><button id="changes-open">Журнал исправлений</button><button id="report-open" hidden>Отчёт загрузки</button></div>
 </details><dialog id="changes"><form method="dialog" class="row spread"><h2>Журнал исправлений</h2><button>Закрыть</button></form>
-<p class="hint">Последние 300 действий в этом браузере. Старые исправления появляются при загрузке соответствующих карточек. Открытие формы не меняет категорию.</p>
+<p class="hint">Последние 300 действий в этом браузере. Старые исправления появляются при загрузке соответствующих карточек. Открытие формы не меняет данные.</p>
 <div class="row"><button id="changes-export">Скачать JSON</button><button id="changes-clear">Очистить журнал</button></div>
-<p class="hint">Файл содержит заголовки и категории. Проверьте текст перед передачей другим людям.</p>
+<p class="hint">Файл содержит заголовки, категории и цены. Проверьте текст перед передачей другим людям.</p>
 <div id="changes-list"></div></dialog>
 <dialog id="read-report"><form method="dialog" class="row spread"><h2>Отчёт загрузки</h2><button>Закрыть</button></form>
 <p class="hint">Считаются сообщения Telegram, включая фото и обычную переписку. Число карточек указано до объединения дублей и применения фильтров.</p><div id="report-list"></div></dialog>
 <p id="info" role="status">Выберите группы для поиска.</p>
+<dialog id="filter-sheet" aria-labelledby="filter-title"><div class="row spread"><h2 id="filter-title">Фильтры</h2><button id="filters-close">Закрыть</button></div><button id="filters-show" class="primary">Показать</button></dialog>
 <div id="refinements" hidden><div class="filters">
 
 <label>Категория<select id="kind"><option value="">Все категории</option></select></label>
@@ -119,13 +120,24 @@
 <div class="switch"><button id="grid" aria-label="Плитка" data-icon="grid" aria-pressed="true"></button><button id="list" aria-label="Список" data-icon="list" aria-pressed="false"></button></div></div>
 <div id="tiles"></div><button id="more" hidden>Ещё объявления</button></div>
 </section>
+<dialog id="price-dialog" aria-labelledby="price-title">
+<form id="price-form">
+<div class="row spread"><h2 id="price-title">Исправить цену</h2><button type="button" id="price-cancel">Отмена</button></div>
+<p id="price-name"></p><p id="price-auto" class="hint"></p>
+<label><span id="price-label">Цена, ₫</span><input type="text" autocomplete="off" inputmode="numeric" id="price-input" maxlength="24" placeholder="8 500 000" aria-describedby="price-error"></label>
+<label class="price-none"><input type="checkbox" id="price-none"> Цена не указана</label>
+<p id="price-error" class="error" role="alert"></p>
+<p class="hint">Исправление видно только вам в этом браузере. Пост в Telegram не изменится.</p>
+<button type="submit" id="price-save" class="primary">Сохранить</button>
+<button type="button" id="price-undo">Вернуть автоопределение</button>
+</form></dialog>
 <dialog id="fix" aria-labelledby="fix-heading"><h2 id="fix-heading">Исправить объявление</h2>
 <p id="fix-name"></p><p id="auto"></p>
 <label>Категория<select id="fix-cat"></select></label>
 <label>Тип сделки<select id="fix-deal"></select></label>
 <p>Исправление сохранится только в этом браузере для вашего аккаунта. Исходный пост в Telegram не изменится.</p>
 <div class="row"><button id="save-fix" class="primary">Сохранить</button><button id="undo-fix">Вернуть автоопределение</button><button id="cancel-fix">Отмена</button></div></dialog>
-<dialog id="details"><div class="detail-nav"><button id="back-detail" hidden>← Назад</button><button id="close-detail">Закрыть</button></div><div id="detail-content"></div></dialog>
+<dialog id="details"><div class="detail-nav"><button id="back-detail" hidden>← Назад</button><strong class="mobile-caption">Объявление</strong><button id="close-detail">Закрыть</button></div><div id="detail-content"></div></dialog>
 <section id="account" hidden class="card" aria-labelledby="account-title">
       <h1 id="account-title">Вход в Telegram</h1>
       <p>Один аккаунт для поиска и публикации. Группы выбираются отдельно.</p>
