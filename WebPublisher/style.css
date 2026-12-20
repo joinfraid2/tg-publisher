@@ -333,3 +333,23 @@ summary{cursor:pointer}
   .quick-refresh button{padding:7px 3px;min-height:44px;font-size:13px;line-height:1.25}
   #quick-groups svg{width:16px;height:16px}
 }
+
+/* Details: separate supporting text, availability and comparison rows. */
+#detail-content .tools small,.related small{font:400 12px/1.5 Inter,sans-serif;color:var(--muted)}
+#detail-content .tools small{flex-basis:100%;margin-top:4px}
+.photo-result:not(:empty){color:#acd1ff;margin-bottom:12px}
+.availability{padding:3px 0 3px 12px;border-left:3px solid #efb95f;color:#ffd189;font-size:14px;overflow-wrap:anywhere}
+.availability strong{font-weight:600}
+.availability>span{display:block;color:#ccdaee;font-size:13px;margin-top:2px}
+.availability p{color:var(--ink)}
+.related:empty{display:none}
+.related{grid-template-columns:minmax(0,1fr);gap:8px;margin:18px 0 12px;padding-right:4px;scroll-padding-top:42px;scrollbar-color:#536986 var(--card);scrollbar-width:thin}
+.related h3{display:flex;align-items:center;gap:9px;position:sticky;top:0;z-index:1;background:var(--card);font:500 18px/1.4 Oswald,sans-serif;margin:0;padding:3px 0 7px}
+.related-count{font:600 12px/1.5 Inter,sans-serif;color:#b5d6ff;background:#203c67;border-radius:6px;padding:1px 7px}
+.related button{display:grid;gap:7px;min-width:0;background:#162946;border:1px solid #30486a;padding:12px 14px;overflow-wrap:anywhere}
+.related button:hover,.related button:focus-visible{filter:none;background:#193459;border-color:#588cdb;outline-offset:-2px}
+.related-title{font:400 14px/1.45 Inter,sans-serif;color:var(--ink)}
+.related-meta{display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap}
+.related-price{font-size:16px;font-weight:650;color:#72e5c6}
+.related-price.uncertain,.related-closed{font-size:13px;color:#ffd189;font-weight:500}
+.related time{margin-left:auto;color:var(--muted);font-size:12px;font-weight:400;font-variant-numeric:tabular-nums}

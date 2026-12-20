@@ -559,12 +559,27 @@ export function createMarket(client,busy){
   }
   function inspect(item,content){
     const tools=node('div',null,'row tools'),out=node('div',null,'photo-result'),related=node('div',null,'related');
-    const inquiry=node('p',item.closed?'Пометка в объявлении · '+item.closed:'Наличие не подтверждено. Проверьте у продавца.');
+    const inquiry=node('div',null,'availability');
+    inquiry.setAttribute('role','status');
+    inquiry.append(node('strong',item.closed?'Пометка автора · '+item.closed:'Наличие не подтверждено'));
+    if(!item.closed)inquiry.append(node('span','Уточните у продавца.'));
     const candidates=pending||rows;
     const show=(title,list)=>{
-      related.replaceChildren(node('strong',title+' · '+list.length));
+      const heading=node('h3',title);
+      heading.append(node('span',String(list.length),'related-count'));
+      related.replaceChildren(heading);
       if(!list.length)related.append(node('small','В выбранных группах за 30 дней совпадений нет.'));
-      for(const x of list)related.append(button((x.closed?x.closed+' · ':'')+x.title+' · '+amount(x)+' · '+new Date(x.date).toLocaleDateString('ru'),()=>detail(x)));
+      for(const x of list){
+        const entry=button('',()=>detail(x));
+        const meta=node('span',null,'related-meta');
+        const price=node('strong',amount(x),'related-price');
+        if(x.hint||x.closed||(!x.cost&&!x.prices?.length&&x.deal!=='Бесплатно'))price.classList.add('uncertain');
+        const date=node('time',new Date(x.date).toLocaleDateString('ru-RU'));
+        meta.append(price,date);
+        if(x.closed)entry.append(node('span',x.closed,'related-closed'));
+        entry.append(node('span',x.title,'related-title'),meta);
+        related.append(entry);
+      }
       related.scrollTop=0;
     };
     tools.append(button('Похожие товары',()=>show('Похожие предложения',similar(item,candidates))));
@@ -615,7 +630,7 @@ export function createMarket(client,busy){
         finally{b.disabled=false}
       });
       tools.append(b);
-      const note=node('small','Фото обрабатывается на устройстве. При первом запуске загрузится модель (около 7 МБ).');
+      const note=node('small','Распознавание идёт на устройстве. При первом запуске загрузится модель (около 7 МБ).');
       tools.append(note);
     }
     const valuation=estimate(item,candidates);
