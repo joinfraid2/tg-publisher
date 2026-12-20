@@ -118,6 +118,7 @@ export function createMarket(client,busy){
     if(r.deal==='Бесплатно')return 'Бесплатно';
     if(r.prices?.length>1)return r.prices.map(n=>n>=1e6&&n%10000===0?String(n/1e6).replace('.',',')+' млн ₫':money(n)).join(' · ');
     if(r.rental)return r.cost?money(r.cost)+' / мес.':'Аренда не уточнена';
+    if(r.tinyBike)return 'Цена требует уточнения';
     if(r.hint)return '≈ '+(r.hint.value>=20000000&&r.hint.raw.endsWith('00')?money(r.hint.value/10)+' или ':'')+money(r.hint.value)+' (в тексте «'+r.hint.raw+'»)';
     return money(r.cost);
   }
@@ -159,6 +160,10 @@ export function createMarket(client,busy){
       if(owner!==current)return;
       store=local;
       state={...blank(),...prefs,feeds:feeds||{}};
+      // Refresh cached price fields before building duplicate groups and price history.
+      for(const feed of Object.values(state.feeds)){
+        feed.items=feed.items.map(item=>adjusted(item));
+      }
       for(const k of state.saved)saved.add(k);
       for(const k of state.seen)seen.add(k);
       $('depth').value=state.depth;
@@ -557,7 +562,8 @@ export function createMarket(client,busy){
     for(const el of $('tiles').children)if(el.dataset.item===item.id)mark(el,item);
     persist();
   }
-  function inspect(item,content){
+  const detailTrail=[];
+  function inspect(item,content,frame){
     const tools=node('div',null,'row tools'),out=node('div',null,'photo-result'),related=node('div',null,'related');
     const inquiry=node('div',null,'availability');
     inquiry.setAttribute('role','status');
@@ -570,7 +576,11 @@ export function createMarket(client,busy){
       related.replaceChildren(heading);
       if(!list.length)related.append(node('small','В выбранных группах за 30 дней совпадений нет.'));
       for(const x of list){
-        const entry=button('',()=>detail(x));
+        const entry=button('',()=>{
+          detailTrail.push({item,photo:frame.photo,title,list,selected:x,
+            offset:related.scrollTop,scroll:$('details').scrollTop});
+          detail(x);
+        });
         const meta=node('span',null,'related-meta');
         const price=node('strong',amount(x),'related-price');
         if(x.hint||x.closed||(!x.cost&&!x.prices?.length&&x.deal!=='Бесплатно'))price.classList.add('uncertain');
@@ -647,21 +657,29 @@ export function createMarket(client,busy){
       content.append(panel);
     }
     content.append(tools,out,inquiry,related);
+    if(frame.list)show(frame.title,frame.list);
   }
   let refreshAfterDetail=false;
   $('details').addEventListener('close',()=>{
+    detailTrail.length=0;
     if(refreshAfterDetail||$('hide-read').checked)render();
     refreshAfterDetail=false;
   });
-  function detail(item){
-    readItem(item);
+  $('back-detail').onclick=()=>{
+    const previous=detailTrail.pop();
+    if(previous)detail(previous.item,previous);
+  };
+  function detail(item,frame={photo:0}){
+    if(!$('details').open)detailTrail.length=0;
+    $('back-detail').hidden=!detailTrail.length;
+    if(!frame.list)readItem(item);
     const content=$('detail-content');
-    content.replaceChildren(node('h2',amount(item)),node('p',describeItem(item)),picture(item));
+    content.replaceChildren(node('h2',amount(item)),node('p',describeItem(item)),picture(item,frame.photo));
     if(item.photos?.length>1){
       let i=0;const b=node('button','Следующее фото · 1 / '+item.photos.length);
-      b.onclick=()=>{const note=content.querySelector('.photo-result');if(note)note.textContent='';i=(i+1)%item.photos.length;content.querySelector(".cover").replaceWith(picture(item,i));b.textContent='Следующее фото · '+(i+1)+' / '+item.photos.length};content.append(b);
+      b.onclick=()=>{const note=content.querySelector('.photo-result');if(note)note.textContent='';frame.photo=i=(i+1)%item.photos.length;content.querySelector(".cover").replaceWith(picture(item,i));b.textContent='Следующее фото · '+(i+1)+' / '+item.photos.length};content.append(b);
     }
-    inspect(item,content);
+    inspect(item,content,frame);
     if(item.hint)content.append(node('p','Валюта и разрядность не указаны. Это предположение. Уточните цену у продавца. Оценка не участвует в фильтре цены и статистике.'));
     if(item.prices?.length>1)content.append(node('p','В посте несколько сумм. Проверьте их в тексте. В медиану они не включены.'));
     if(item.split)content.append(node('p',item.line));
@@ -673,7 +691,12 @@ export function createMarket(client,busy){
     content.append(node('p',item.text),node('small',item.source));
     if(item.link){const a=node('a','Открыть в Telegram ↗');a.href=item.link;a.target='_blank';a.rel='noopener noreferrer';content.append(a)}
     if(!$('details').open)$('details').showModal();
-    $('details').scrollTop=0;
+    if(frame.list){
+      const list=content.querySelector('.related');
+      list.scrollTop=frame.offset;
+      list.querySelectorAll('button')[frame.list.indexOf(frame.selected)]?.focus({preventScroll:true});
+    }else if(detailTrail.length)$('back-detail').focus({preventScroll:true});
+    $('details').scrollTop=frame.scroll||0;
   }
   const detailsDialog = $('details');
   function onBackdrop(event) {

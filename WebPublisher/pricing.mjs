@@ -23,21 +23,49 @@ function category(line) {
   }
   return best;
 }
+// Normalize currency spellings before pricing, rent classification and deduplication.
+export function priceText(text){
+  return text.normalize('NFC').toLowerCase().replace(/[\u00a0\u202f\u2009]/g,' ')
+    .replace(/(\d)[ \t]*млн\.?[ \t]+(\d{3})(?=[ \t]*(?:$|[;!\n]|торг))/gu,(_,a,b)=>a+b+'000₫')
+    .replace(/(\d)[ \t]*tr(\d{1,3})(?!\d)/gu,(_,whole,part)=>whole+part.padEnd(6,'0')+'₫')
+    .replace(/(\d)[ \t]*т\.?[ \t]*(?=внд|донг|vnd|₫)/gu,'$1 тыс')
+    .replace(/(?<=\d[ \t]{0,8})(миллион(?:а|ов|ы)?|млн|trieu|triệu|tr|тысяч(?:а|и|у)?|тыс|nghìn|ngàn|nghin|ngan|[кk])\.?(?=(?:vnd|vnđ|внд|донг|đồng|dong|đ|₫)|[^\p{L}]|$)/gu,
+      (_,unit)=>/^(м|tr)/.test(unit)?'млн':'тыс')
+    .replace(/(?<=(?:\d|млн|тыс)[ \t]{0,8})(?:vnd|vnđ|внд|донг(?:а|и|ов|ах|ами)?|đồng|dong|đ|₫)(?!\p{L})/gu,'₫')
+    .replace(/(\d{3})[ \t]+д\.?(?=\s|$)/gu,'$1₫')
+    .replace(/(\d+(?:[.,]\d+)?)[ \t]+(?:и|или)[ \t]+(\d+(?:[.,]\d+)?)[ \t]*(млн|тыс)(?!\p{L})/gu,'$1 $3 и $2 $3')
+    .replace(/(\d+)[ \t]*млн[ \t]+(\d{1,3})[ \t]*тыс(?:[ \t]*₫)?/gu,(_,a,b)=>String(Number(a)*1000000+Number(b)*1000)+'₫');
+}
+export const pricePattern=/(?<![\d.,+])((?:\d{1,3}(?:[ .,]\d{3}){1,3}|\d+(?:[.,]\d{1,2})?))[ \t]*(млн|тыс|₫)(?:[ \t]*₫)?(?!\p{L})/gu;
+const foreign=/[$€₽£]|(?:usd|eur|руб(?:л[а-я]+)?|доллар[а-я]*|евро)(?!\p{L})/u;
+const nonPrice=/(?:пробег|одометр|пробежал|проехал|километраж|купил[аи]? за|покупал[аи]? за|старая цена|было|вместо|скидка|экономия|доставка)\s*[:—-]?\s*$/u;
 function amounts(text) {
-  const s=text.toLowerCase().replace(/(\d+(?:[.,]\d+)?)\s+(?:и|или)\s+(\d+(?:[.,]\d+)?)\s*(млн|тыс|tr)(?![а-яa-z])/gu,'$1 $3 и $2 $3').replace(/[\u00a0\u202f]/g,' ');
-  if (/\d\s*(?:к|k|млн|tr)?\s*[-–—]\s*\d|\$|₽|usd|рубл|\d\s*\/\s*\d/.test(s)) return null;
+  const s=priceText(text);
   const nums=new Set();
-  for(const m of s.matchAll(/(?<![\d.,+])((?:\d{1,3}(?:[ .,]\d{3})+|\d+(?:[.,]\d{1,2})?))\s*(миллион[а-я]*|млн|тыс[а-я]*|tr|[кk]|vnd|₫|донг[а-я]*|đ)(?![a-zа-я])/gu)){
-    const n=Number(m[1].replace(/[ .,](?=\d{3}(?:[ .,]|$))/g,'').replace(',','.'));
-    const scale=/^(м|tr)/.test(m[2])?1e6:/^[ктk]/.test(m[2])?1e3:1;
-    if(n>0&&n*scale<1e13) nums.add(Math.round(n*scale));
+  let ambiguous=false;
+  for(const line of s.split(/[\n;]+/)){
+    for(const m of line.matchAll(pricePattern)){
+      const before=line.slice(0,m.index),after=line.slice(m.index+m[0].length);
+      if(nonPrice.test(before)||/^\s*(?:км|km|часов|метров|подписчиков|просмотров|человек|mah|мач)(?!\p{L})/u.test(after))continue;
+      if(foreign.test(line)&&!m[0].endsWith('₫')){ambiguous=true;continue}
+      if(m[2]==='тыс'&&/^[248]$/.test(m[1])&&/телевизор|телек|монитор|экран|камера|разрешение|видео|проектор/u.test(line)&&!/цена\s*[:—-]?\s*$/u.test(before))continue;
+      // A model number followed by a dash is common, e.g. NVX 155 — 23 млн.
+      const left=before.match(/(\d+(?:[.,]\d+)?)\s*(млн|тыс|₫)?\s*[-–—/]\s*$/u);
+      if(left&&!foreign.test(before)&&!/(?:nvx|nouvo|wave|vario|lexi|iphone|айфон|galaxy|sirius|pcx|aerox)\s*$/u.test(before.slice(0,left.index))){ambiguous=true;continue}
+      if(/^\s*[-–—/]\s*\d/u.test(after)&&!foreign.test(after)){ambiguous=true;continue}
+      const scale=m[2]==='млн'?1e6:m[2]==='тыс'?1e3:1;
+      const grouped=/^\d{1,3}([ .,])\d{3}(?:\1\d{3})*$/u.test(m[1]);
+      if(!grouped&&!/^\d+(?:[.,]\d{1,2})?$/u.test(m[1]))continue;
+      const n=Number(grouped?m[1].replace(/[ .,]/g,''):m[1].replace(',','.'));
+      if(n>0&&n*scale<1e13)nums.add(Math.round(n*scale));
+    }
+    const bare=line.trim().match(/^(?:💰\s*)?(?:(?:цена|стоимость)\s*[:—-]?\s*)?([1-9]\d{0,2}([., ])\d{3}\2\d{3})[.!]?$/u);
+    const labeled=line.match(/(?:цена|стоимость|отдам за|цена продажи)\s*[:—-]?\s*([1-9]\d{5,7}|[1-9]\d{0,2}([., ])\d{3}(?:\2\d{3})?)(?:\s*торг)?[.!]?\s*$/u);
+    const inline=line.match(/(?:продам|продаю|цена|отдам за|стоимость|сдам|за)\s+.*?(?<![\d.,+])([1-9]\d{0,2}([., ])\d{3}\2\d{3})(?:\s*торг)?[.!]?\s*$/u);
+    const raw=bare||labeled||inline;
+    if(raw&&!foreign.test(line)&&!/(?:старая цена|пробег|одометр|телефон|номер|связь|whatsapp|zalo|\+)/u.test(line))nums.add(Number(raw[1].replace(/[ .,]/g,'')));
   }
-  // A grouped amount on its own line is common in local listings.
-  for (const line of s.split(/[\n;]+/)) {
-    const bare = line.trim().match(/^(?:💰\s*)?(?:(?:цена|стоимость)\s*[:—-]?\s*)?([1-9]\d{0,2}([., ])\d{3}\2\d{3})$/u);
-    if (bare) nums.add(Number(bare[1].replace(/[ .,]/g,'')));
-  }
-  return [...nums];
+  return ambiguous?null:[...nums];
 }
 export function price(text){
   const nums=amounts(text);
@@ -64,7 +92,7 @@ function classify(text){
 }
 function rentAmounts(text,pass){
   const sums={monthly:new Set(),deposit:new Set(),fee:new Set()};
-  const chunks=text.replace(/(\d[\d .,]*\s*(?:млн|тыс|к|k|₫|vnd))[ \t]+за переуступку(?![ \t:—-]*\d)/gi,'за переуступку $1').split(/[;\n]+|,(?!\d)|(?=\s+(?:депозит|залог|аренда|за переуступку|переуступка\s*[:—-]|комиссия|электричество|вода|стоимость переуступки))/i);
+  const chunks=priceText(text).replace(/(\d[\d .,]*\s*(?:млн|тыс|к|k|₫|vnd))[ \t]+за переуступку(?![ \t:—-]*\d)/gi,'за переуступку $1').split(/[;\n]+|,(?!\d)|(?=\s+(?:депозит|залог|аренда|за переуступку|переуступка\s*[:—-]|комиссия|электричество|вода|стоимость переуступки))/i);
   for(const raw of chunks){
     const part=raw.trim();
     const n=price(part);
@@ -101,11 +129,13 @@ export function adjusted(item,fix={}){
   const subtype=housing?Object.keys(subtypes).find(k=>subtypes[k].test(item.line))||'Другое':'';
   const rental=deal==='Переуступка'||(housing&&deal==='Аренда');
   const parts=rental?rentAmounts(item.line,deal==='Переуступка'):{monthly:null,deposit:null,fee:null};
-  const cost=deal==='Бесплатно'?0:rental?parts.monthly:price(item.line);
-  const prices=!cost&&deal==='Продажа'&&!rental?(amounts(item.line)||[]):[];
+  let cost=deal==='Бесплатно'?0:rental?parts.monthly:price(item.line);
+  const tinyBike=cat==='Мототранспорт'&&deal==='Продажа'&&cost>0&&cost<100;
+  if(tinyBike)cost=null;
+  const prices=!tinyBike&&!cost&&deal==='Продажа'&&!rental?(amounts(item.line)||[]):[];
   const hint=cost==null&&!prices.length?bikeHint(item.line,cat,deal):null;
   const cc=cat==='Мототранспорт'?engineSize(item.line):null;
-  return {...item,cat,deal,subtype,rental,cost,prices,hint,cc,...parts,edited:cat!==item.autoCat||deal!==item.autoDeal};
+  return {...item,cat,deal,subtype,rental,cost,prices,hint,tinyBike,cc,...parts,edited:cat!==item.autoCat||deal!==item.autoDeal};
 }
 function separate(lines){
   const result=[];

@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.11.2</title>
+  <title>TG Market Assistant 1.11.3</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
@@ -125,7 +125,7 @@
 <label>Тип сделки<select id="fix-deal"></select></label>
 <p>Исправление сохранится только в этом браузере для вашего аккаунта. Исходный пост в Telegram не изменится.</p>
 <div class="row"><button id="save-fix" class="primary">Сохранить</button><button id="undo-fix">Вернуть автоопределение</button><button id="cancel-fix">Отмена</button></div></dialog>
-<dialog id="details"><button id="close-detail">Закрыть</button><div id="detail-content"></div></dialog>
+<dialog id="details"><div class="detail-nav"><button id="back-detail" hidden>← Назад</button><button id="close-detail">Закрыть</button></div><div id="detail-content"></div></dialog>
 <section id="account" hidden class="card" aria-labelledby="account-title">
       <h1 id="account-title">Вход в Telegram</h1>
       <p>Один аккаунт для поиска и публикации. Группы выбираются отдельно.</p>

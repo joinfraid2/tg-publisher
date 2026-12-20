@@ -1,6 +1,6 @@
 import {engineBand} from './engine.mjs';
 import {search,saleMark} from './insights.mjs';
-import {parse} from './pricing.mjs';
+import {parse,pricePattern,priceText} from './pricing.mjs';
 
 export const ageLimit=30*86400000;
 export function blank(){
@@ -15,8 +15,7 @@ export function match(r,f){
     Date.now()-r.date<=Number(f.period||30)*86400000&&(!f.pics||r.photos?.length);
 }
 function signature(r){
-  return r.line.toLowerCase().replace(/ё/g,'е')
-    .replace(/(?:\d{1,3}(?:[ .,]\d{3})+|\d+(?:[.,]\d{1,2})?)\s*(?:млн|тыс|миллион[а-я]*|[кk]|tr|vnd|₫|донг[а-я]*|đ)(?![a-zа-я])/gu,' ')
+  return priceText(r.line).replace(/ё/g,'е').replace(pricePattern,' ')
     .replace(/(?:^|[^а-я])(?:прода[мюе]м?|срочно|цена|отдам|торг|скидка|актуально|дешевле|возможен|возможна|север|юг|центр|нячанг)(?![а-я])/g,' ')
     .match(/[a-zа-я0-9]+/g)||[];
 }

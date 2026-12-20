@@ -48,3 +48,31 @@ test('demand cannot affect sale price',()=>{
  const r=one('Куплю кастрюлю 900к');
  assert.equal(r.deal,'Спрос');assert.equal(stats([r,one('Кастрюля 100к')]).median,100000)
 });
+test('VND spellings and multipliers in local listings',()=>{
+ for(const text of ['8 млн','8млнвнд','8 млн. донгов','8 млн донг','8 миллионов донгов','8 000 000 ВНД','8.000.000 донг','8000000донгов','8000000 VND','8 triệu đồng','8tr','8 000 000 VNĐ','8,000,000đ','8млн₫']){
+   assert.equal(price(text),8000000,text);
+ }
+ for(const text of ['8,5млн ВНД','8.5 triệu','8 500 000 внд','8 500 тыс. донгов'])assert.equal(price(text),8500000,text);
+ for(const text of ['300к внд','300k VND','300 nghìn đồng','300 тысяч донгов','300тыс.'])assert.equal(price(text),300000,text);
+ assert.equal(price('Yamaha Nouvo 5, 125 cc, 2020 год, пробег 20 000 км\n8 млн донгов'),8000000);
+ assert.equal(price('Чайник 85 000 внд'),85000);
+ for(const text of ['8 км','20 тысяч км, цена договорная','8 млн рублей','5–7 млн','300к-400к','125 cc','8 м²'])assert.equal(price(text),null,text);
+ assert.deepEqual(parse({text:'Продам байки\nYamaha NVX 155 — 23 000 000 ВНД\nSYM Galaxy 50сс — 10млн донгов'}).map(r=>r.cost),[23000000,10000000]);
+ const flat=one('Сдам квартиру 8 млн внд в месяц, депозит 4 000 000 донгов');
+ assert.deepEqual([flat.cost,flat.deposit],[8000000,4000000]);
+});
+test('Vietnamese shortcuts and combined amounts',()=>{
+ for(const s of ['8tr5','8tr500','8 млн 500 тысяч','8 млн 500 тыс. внд','8.500.000 д','8,5 млн.донгов','8 500 000 VND / 330 USD','8,5 млн VND (320$)','Цена: 8500000','Цена: 8.500.000 торг'])assert.equal(price(s),8500000,s);
+ assert.equal(price('350т. донгов'),350000);
+});
+test('technical specs, mileage, previous prices and unconfirmed bike amounts',()=>{
+ for(const s of ['телевизор 4К 1.5 млн','Пробег 20 тыс км. Цена 1,5 млн','Купил за 3 млн, цена 1,5 млн','1,5 млн вместо 2 млн','Было 2 млн, сейчас 1,5 млн','iPhone 12 — 1,5 млн','Дата 01/12/2026, стоимость 1,5 млн'])assert.equal(price(s),1500000,s);
+ for(const s of ['телевизор 4K','8 млн руб.','20 000 км','2020 год','Пробег: 8 тыс. км','125 см³','8–10 млн','+84 123 456 789'])assert.equal(price(s),null,s);
+ const bike=one('Продам Yamaha Nouvo 5, 125 cc\n8 донгов');
+ assert.equal(bike.tinyBike,true);assert.equal(bike.cost,null);assert.equal(stats([bike]).n,0);
+ assert.equal(one('Продам чайник 85 000 донгов').cost,85000);
+});
+test('common seller formatting without a currency symbol',()=>{
+ for(const s of ['8 млн 500','Продам байк 8.500.000','Продам Yamaha Nouvo — 8 500 000 торг','Цена: 8500000'])assert.equal(price(s),8500000,s);
+ for(const s of ['Продам байк пробег 8.500.000','Продам байк, номер 123 456 789'])assert.equal(price(s),null,s);
+});
