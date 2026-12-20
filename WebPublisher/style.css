@@ -323,3 +323,13 @@ summary{cursor:pointer}
 #market:has(#sources[open]) #mygroups,#market:has(#monitor[open]) #alerts{color:#a5caff}
 #refine.has-filter{color:#a5caff;border-color:#4473b5}
 @media(max-width:780px){.rail>button:not(#dir-find){font-size:12px;padding-inline:0}.rail #alerts #badge:not(:empty){display:inline;font-size:11px;margin:auto}}
+
+.quick-refresh{display:flex;align-items:stretch;gap:10px;margin:12px 0}
+.quick-refresh button{min-height:40px;justify-content:center;gap:8px}
+#quick-groups{background:#174594;border-color:#3575e0;color:white}
+#quick-ads{color:#c2d9ff;border-color:#395b8d}
+@media(max-width:600px){
+  .quick-refresh{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0}
+  .quick-refresh button{padding:7px 3px;min-height:44px;font-size:13px;line-height:1.25}
+  #quick-groups svg{width:16px;height:16px}
+}

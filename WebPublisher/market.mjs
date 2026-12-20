@@ -286,6 +286,7 @@ export function createMarket(client,busy){
   for(const name of [...Object.keys(types),'Прочее'])$('kind').add(new Option(name,name));
   let recent=false;
   const paths={
+    refresh:'M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 15-3l2 4M20 15a8.5 8.5 0 0 1-15 3l-2-4',
     ads:'M3 10v5h4l12 5V4L7 10H3M7 15l2 6h3l-2-5M22 10v4',
     heart:'M12 21 3 12C-2 5 7 0 12 7 17 0 26 5 21 12Z',
     time:'M3 12a9 9 0 1 0 2-6L3 9m0-5v5h5m4-2v6l4 2',
@@ -383,7 +384,28 @@ export function createMarket(client,busy){
     for(const box of $('choices').querySelectorAll('input'))box.checked=false;
     filterGroups();
   };
-  $('reload-find').onclick=()=>$('reload').click();
+  // Keep shortcuts in sync with the existing progress and publication controls.
+  function refreshState(){
+    $('quick-groups').disabled=$('reload-find').disabled||$('reload').disabled||running;
+    $('quick-ads').disabled=$('sync').disabled||running;
+    $('quick-ads').textContent=running?'Обновляем объявления…':'Обновить объявления';
+  }
+  const refreshObserver=new MutationObserver(refreshState);
+  for(const id of ['reload-find','reload','sync']){
+    refreshObserver.observe($(id),{attributes:true,attributeFilter:['disabled']});
+  }
+  refreshState();
+  $('reload-find').onclick=()=>{if(!running)$('reload').click()};
+  $('quick-groups').onclick=()=>$('reload-find').click();
+  $('quick-ads').onclick=()=>{
+    if(!checked().length||!ready){
+      $('sources').open=true;
+      $('info').textContent=ready?'Сначала выберите группы.':'Сначала обновите список групп.';
+      $('finder-folder').focus();
+      return;
+    }
+    $('sync').click();
+  };
   async function sources(list,available=[]){
     folders=available;
     const prior=ready?value('finder-folder'):state.folder;
@@ -406,7 +428,7 @@ export function createMarket(client,busy){
     if(!ready)return;
     persist(true);schedule();
     if(rows.length)$('sources').open=false;
-    $('info').textContent=rows.length?'Из локальной базы: '+rows.length+' · Откройте «Мои группы», чтобы обновить.':list.length?'До 30 дней истории. Загрузятся все отмеченные группы, включая скрытые фильтром.':'Доступных групп нет.';
+    $('info').textContent=rows.length?'Из локальной базы: '+rows.length+' · Нажмите «Обновить объявления», чтобы проверить новые сообщения.':list.length?'До 30 дней истории. Загрузятся все отмеченные группы, включая скрытые фильтром.':'Доступных групп нет.';
   }
   $('sync').onclick=()=>sync(false);
   $('refresh-all').onclick=()=>sync(true);
@@ -416,7 +438,7 @@ export function createMarket(client,busy){
     if(!chosen.length){$('info').textContent='Сначала выберите группы.';return}
     if(busy()||Date.now()<until){$('info').textContent=busy()?'Дождитесь окончания публикации.':'Пауза Telegram до '+new Date(until).toLocaleTimeString();return}
     const depth=Number(value('depth')),gen=++version,api=client(),fresh=new Set();
-    running=true;tick();
+    running=true;refreshState();tick();
     const progress=background?null:beginProgress('Загружаем объявления');
     $('sources').querySelectorAll('input,select,#mark-shown,#clear-all').forEach(x=>x.disabled=true);
     if(!background)$('info').textContent='Загружаем объявления…';
@@ -474,7 +496,7 @@ export function createMarket(client,busy){
     }finally{if(gen===version){
       $('sources').querySelectorAll('input,select,#mark-shown,#clear-all').forEach(x=>x.disabled=false);
       if(background)$('sync').disabled=false;
-      running=false;filterGroups();$('refresh-all').disabled=false;schedule();
+      running=false;refreshState();filterGroups();$('refresh-all').disabled=false;schedule();
     }}
   }
   let chain=Promise.resolve();
