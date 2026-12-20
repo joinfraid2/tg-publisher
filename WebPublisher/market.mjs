@@ -133,6 +133,7 @@ export function createMarket(client,busy){
     return {...f,pics:$('pics').checked,likes:$('likes').checked};
   }
   function apply(f){
+    recent=false;
     $('engine').value='';
     for(const k of filterIds)if(f[k]!=null&&(k!=='deal'||f.kind!=='Жильё'))$(k).value=f[k];
     $('pics').checked=!!f.pics;$('likes').checked=!!f.likes;
@@ -283,8 +284,66 @@ export function createMarket(client,busy){
   $('me-tab').onclick=()=>tab('account');
   $('sell-tab').onclick=()=>tab('workspace');
   for(const name of [...Object.keys(types),'Прочее'])$('kind').add(new Option(name,name));
+  let recent=false;
+  const paths={
+    ads:'M3 10v5h4l12 5V4L7 10H3M7 15l2 6h3l-2-5M22 10v4',
+    heart:'M12 21 3 12C-2 5 7 0 12 7 17 0 26 5 21 12Z',
+    time:'M3 12a9 9 0 1 0 2-6L3 9m0-5v5h5m4-2v6l4 2',
+    users:'M16 21v-2a7 5 0 0 0-14 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 3 0 7m1 4q4 1 4 6',
+    bell:'M4 17h16l-2-4V9a6 6 0 0 0-12 0v4Zm6 3q2 3 4 0',
+    search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
+    tune:'M2 6h5m3 0h12M2 12h12m3 0h5M2 18h6m3 0h11M7 4v4m10 2v4m-9 2v4',
+    pin:'M12 22S4 14 4 9a8 8 0 1 1 16 0q0 5-8 13M15 9a3 3 0 1 0-6 0 3 3 0 1 0 6 0',
+    grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+    list:'M3 6h1m4 0h13M3 12h1m4 0h13M3 18h1m4 0h13',
+    Жильё:'M2 11 12 2l10 9m-18-2v12h6v-7h4v7h6V9',
+    Мототранспорт:'M8 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0m14 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0M5 17l4-7h7l-5 7H5m14 0L15 5h-3M5 9h4',
+    Электроника:'M4 5h16v12H4zM2 20h20',
+    'Бытовая техника':'M4 2h16v20H4zM4 7h16M7 5h1m8 9a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+    Спорт:'M2 10v4m3-7v10m3-5h8m3-5v10m3-7v4M8 9v6m8-6v6',
+    Посуда:'M4 9h16v9H4zM2 11h2m16 0h2M4 6h16m-10-3h4',
+    Мебель:'M5 12V6h14v6M3 10v9h18v-9M3 15h18M6 19v2m12-2v2',
+    'Дом и текстиль':'M3 5h18v14H3zM8 5v14m8-14v14',
+    Мотоаксессуары:'M3 15a9 9 0 1 1 18 0v3H9l-3-4h8v-3H4',
+    Прочее:'M4 12h1m6 0h1m6 0h1'
+  };
+  const priority=['','Мототранспорт','Жильё','Электроника','Бытовая техника','Дом и текстиль','Мебель','Посуда','Спорт','Мотоаксессуары','Прочее'];
+  for(const opt of Array.from($('kind').options).sort((a,b)=>priority.indexOf(a.value)-priority.indexOf(b.value))){
+    const b=node('button',opt.text);
+    b.dataset.icon=opt.value||'grid';
+    b.value=opt.value;
+    b.onclick=()=>{$('kind').value=b.value;$('kind').dispatchEvent(new Event('input'));window.scrollTo(0,0)};
+    $('categories').append(b);
+  }
+  for(const el of document.querySelectorAll('[data-icon]')){
+    const svg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
+    const icon=svg('svg'),path=svg('path');
+    icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
+    path.setAttribute('d',paths[el.dataset.icon]||paths.grid);icon.append(path);el.prepend(icon);
+  }
+  for(const mode of ['grid','list'])$(mode).onclick=()=>{
+    $('tiles').classList.toggle('list',mode==='list');
+    for(const key of ['grid','list'])$(key).setAttribute('aria-pressed',String(key===mode));
+  };
+  function refine(show){
+    $('refinements').hidden=!show;
+    $('refine').setAttribute('aria-expanded',String(show));
+  }
+  $('refine').onclick=()=>refine($('refinements').hidden);
+  $('mygroups').onclick=()=>{$('sources').open=!$('sources').open;window.scrollTo(0,0)};
+  $('alerts').onclick=()=>{$('monitor').open=!$('monitor').open;if($('monitor').open)$('monitor').scrollIntoView({block:'center'})};
+  function view(name){
+    recent=name==='recent';$('likes').checked=name==='stars';
+    limit=20;render();persist();window.scrollTo(0,0);
+  }
+  $('browse').onclick=()=>view('browse');
+  $('stars').onclick=()=>view($('likes').checked?'browse':'stars');
+  $('recent').onclick=()=>view('recent');
+  $('search-now').onclick=()=>{view('browse');$('heading').scrollIntoView({block:'nearest'})};
+  $('term').onkeydown=e=>{if(e.key==='Enter')$('search-now').click()};
   function reset(){
-    for(const e of document.querySelectorAll('.filters input'))e.value='';
+    recent=false;
+    for(const e of document.querySelectorAll('.filters input,#term'))e.value='';
     for(const e of document.querySelectorAll('.filters select,#sort'))e.selectedIndex=0;
     $('hide-read').checked=$('include-closed').checked=$('likes').checked=$('pics').checked=false;
     picked.clear();limit=20;render();
@@ -347,7 +406,7 @@ export function createMarket(client,busy){
     if(!ready)return;
     persist(true);schedule();
     if(rows.length)$('sources').open=false;
-    $('info').textContent=rows.length?'Из локальной базы: '+rows.length+' · Откройте «Группы для поиска», чтобы обновить.':list.length?'До 30 дней истории. Загрузятся все отмеченные группы, включая скрытые фильтром.':'Доступных групп нет.';
+    $('info').textContent=rows.length?'Из локальной базы: '+rows.length+' · Откройте «Мои группы», чтобы обновить.':list.length?'До 30 дней истории. Загрузятся все отмеченные группы, включая скрытые фильтром.':'Доступных групп нет.';
   }
   $('sync').onclick=()=>sync(false);
   $('refresh-all').onclick=()=>sync(true);
@@ -471,7 +530,7 @@ export function createMarket(client,busy){
     if(r.closed||read)el.append(node('span',r.closed||'Просмотрено',r.closed?'sold-badge':'read-badge'));
   }
   function readItem(item){
-    seen.add(item.id);
+    seen.delete(item.id);seen.add(item.id);
     if(seen.size>10000)seen.delete(seen.values().next().value);
     for(const el of $('tiles').children)if(el.dataset.item===item.id)mark(el,item);
     persist();
@@ -640,16 +699,25 @@ export function createMarket(client,busy){
     $('sub-label').hidden=value('kind')!=='Жильё';
     if($('sub-label').hidden)$('subtype').value='';
     const f=filters();
+    $('refine').classList.toggle('has-filter',!!(f.low||f.high||f.area||f.engine||f.subtype||f.pics||f.period!=='30'||f.deal&&f.deal!=='Продажа'||$('include-closed').checked||$('hide-read').checked));
     const favorites=rows.filter(r=>saved.has(r.key));
-    $('favorites-label').textContent='♥ Избранное · '+favorites.length;
+    $('favorites-label').textContent=String(favorites.length);
+    const section=f.likes?'stars':recent?'recent':'browse';
+    $('heading').textContent=f.likes?'Избранное':recent?'История':'Объявления';
+    for(const key of ['browse','stars','recent'])$(key).setAttribute('aria-pressed',String(key===section));
+    for(const b of $('categories').children)b.setAttribute('aria-pressed',String(section==='browse'&&b.value===f.kind));
+    $('sort').options[0].text=recent?'Недавно просмотренные':'Сначала новые';
     $('favorites-tip').hidden=!f.likes;
-    visible=f.likes?favorites:rows.filter(r=>match(r,f)&&(!r.closed||$('include-closed').checked)&&!($('hide-read').checked&&seen.has(r.id)));
+    visible=f.likes?favorites:recent?rows.filter(r=>seen.has(r.id)):rows.filter(r=>match(r,f)&&(!r.closed||$('include-closed').checked)&&!($('hide-read').checked&&seen.has(r.id)));
     const sort=$('sort').selectedIndex;
-    visible.sort((a,b)=>!sort?b.date-a.date:!a.cost?1:!b.cost?-1:(a.cost-b.cost)*(sort===1?1:-1));
+    if(recent&&!sort){
+      const order=new Map(Array.from(seen,(id,i)=>[id,i]));
+      visible.sort((a,b)=>order.get(b.id)-order.get(a.id));
+    }else visible.sort((a,b)=>!sort?b.date-a.date:!a.cost?1:!b.cost?-1:(a.cost-b.cost)*(sort===1?1:-1));
     for(const key of picked)if(!visible.some(r=>r.key===key))picked.delete(key);
     calculate();
-    $('tiles').replaceChildren();$('count').textContent='Найдено: '+visible.length;
-    if(!visible.length)$('tiles').append(node('p',f.likes?'В выбранных группах нет избранных объявлений. Нажмите ♡ на карточке, чтобы сохранить её.':'Нет объявлений. Проверьте группы или сбросьте фильтры.'));
+    $('tiles').replaceChildren();$('count').textContent=visible.length.toLocaleString('ru-RU');
+    if(!visible.length)$('tiles').append(node('p',recent?'Здесь появятся просмотренные объявления из выбранных групп.':f.likes?'В выбранных группах нет избранных объявлений. Нажмите ♡ на карточке, чтобы сохранить её.':'Нет объявлений. Проверьте группы или сбросьте фильтры.'));
     for(const r of visible.slice(0,limit)){
       const el=node('article'),open=node('button',null,'open-card'),heart=node('button',saved.has(r.key)?'♥':'♡','heart');
       heart.classList.toggle('saved',saved.has(r.key));
@@ -658,12 +726,13 @@ export function createMarket(client,busy){
       open.append(cover(r),node('strong',amount(r)),node('span',r.title),node('small',describeItem(r),r.cat==='Мототранспорт'?'motor-info':''),node('small',r.area+' · '+new Date(r.date).toLocaleDateString('ru-RU')),node('small',r.source+(r.split?' · общее фото поста':'')));
       if(change(r))open.append(node('small',change(r),'delta'));
       open.onclick=()=>detail(r);
-      el.append(open,heart,editButton(r));
+      const actions=node('details',null,'card-tools'),menu=node('summary','Действия');
+      actions.append(menu,editButton(r));el.append(open,heart,actions);
       el.dataset.item=r.id;mark(el,r);
       if(f.kind!=='Жильё'&&!r.closed&&r.cost&&r.deal==='Продажа'){
         const label=node('label'),check=node('input');check.type='checkbox';check.checked=picked.has(r.key);
-        check.onchange=()=>{check.checked?picked.add(r.key):picked.delete(r.key);calculate()};
-        label.append(check,' Сравнить');el.append(label);
+        check.onchange=()=>{check.checked?picked.add(r.key):picked.delete(r.key);calculate();$('valuation').open=!!picked.size};
+        label.append(check,' Сравнить');actions.append(label);if(check.checked)actions.open=true;
       }
       $('tiles').append(el);
     }
@@ -674,7 +743,7 @@ export function createMarket(client,busy){
   $('reset-market').onclick=()=>{reset();persist()};
   $('sources').addEventListener('change',()=>persist());
   for(const id of ['clear-all','mark-shown'])$(id).addEventListener('click',()=>persist());
-  for(const el of document.querySelectorAll('.filters input,.filters select,#sort,#likes,#pics,#hide-read,#include-closed'))el.oninput=()=>{if(el.id!=='likes'&&el.id!=='sort')$('likes').checked=false;limit=20;render();persist()};
+  for(const el of document.querySelectorAll('.filters input,.filters select,#term,#sort,#likes,#pics,#hide-read,#include-closed'))el.oninput=()=>{if(el.id!=='sort')recent=false;if(el.id!=='likes'&&el.id!=='sort')$('likes').checked=false;limit=20;render();persist()};
   tab('account');
   function addGroups(ids){
     if(!ready||running||loading()||!ids.length)return false;
