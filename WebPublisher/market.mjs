@@ -600,7 +600,37 @@ export function createMarket(client,busy){
   for(const id of ['clear-all','mark-shown'])$(id).addEventListener('click',()=>persist());
   for(const el of document.querySelectorAll('.filters input,.filters select,#sort,#likes,#pics,#hide-read,#include-closed'))el.oninput=()=>{if(el.id!=='likes'&&el.id!=='sort')$('likes').checked=false;limit=20;render();persist()};
   tab('account');
-  return {groups:sources,async connected(account){
+  function addGroups(ids){
+    if(!ready||running||loading()||!ids.length)return false;
+    const wanted=new Set(ids);
+    $('finder-folder').value='';$('finder-name').value='';
+    for(const c of $('choices').querySelectorAll('input'))if(wanted.has(c.value))c.checked=true;
+    filterGroups();persist();tab('market');$('sources').open=true;
+    $('info').textContent='Группы отмечены. Нажмите «Обновить объявления», чтобы загрузить сообщения.';
+    $('sync').focus();
+    return true;
+  }
+  function directoryStats(){
+    const stats=new Map(),records=[];
+    for(const [gid,feed] of Object.entries(state.feeds)){
+      stats.set(gid,{total:0,unique:0});
+      for(const item of feed.items)if(!item.closed&&item.date>Date.now()-ageLimit)records.push(item);
+    }
+    const sources=new Map();
+    for(const r of records){
+      if(!sources.has(r.key))sources.set(r.key,new Set());
+      sources.get(r.key).add(r.gid);
+    }
+    for(const r of combine(records)){
+      const found=new Set(r.aliases.flatMap(k=>[...sources.get(k)]));
+      for(const id of found){
+        const stat=stats.get(id);
+        if(stat){stat.total++;if(found.size===1)stat.unique++}
+      }
+    }
+    return stats;
+  }
+  return {groups:sources,addGroups,directoryStats,selection:()=>new Set(checked()),updating:()=>running,async connected(account){
     clean();owner=String(account);$('tabs').hidden=false;$('me-tab').textContent='Аккаунт';$('mode').textContent='Telegram · Нячанг';$('sources').hidden=false;$('sources').open=true;$('info').textContent='Загрузка групп…';reset();tab('market');await restore(account);
   },logout(){
     clean();$('tabs').hidden=true;$('sources').hidden=true;$('info').textContent='';reset();tab('account');

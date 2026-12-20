@@ -1,0 +1,88 @@
+import entries from './groups.json' with {type:'json'};
+export const catalog=entries;
+export function linkGroups(groups){
+  const known=new Map();
+  for(const g of groups)for(const name of g.names||[])if(name)known.set(name.toLowerCase(),g);
+  return catalog.map(entry=>({...entry,group:known.get(entry.user.toLowerCase())}));
+}
+export function setupDirectory({session,refresh,add,save}){
+  const $=id=>document.getElementById(id);
+  const box=$('directory'),note=$('dir-note'),list=$('dir-list'),filter=$('dir-filter');
+  const chosen=new Set();
+  let rows=[],working=false;
+  for(const tag of new Set(catalog.flatMap(e=>e.tags)))filter.add(new Option(tag,tag));
+  const element=(type,str)=>{const el=document.createElement(type);el.textContent=str;return el};
+  const canUse=e=>!!e.group&&!e.group.protectedContent;
+  function selected(){return rows.filter(e=>chosen.has(e.user)&&canUse(e))}
+  function update(){
+    const n=selected().length;
+    $('dir-add').disabled=!n||working;
+    $('dir-add').textContent='Добавить в Finder · '+n;
+    const count=selected().filter(e=>e.sets).length;
+    $('dir-save').disabled=!count||working;
+    $('dir-save').textContent='Создать набор Publisher · '+count;
+    $('dir-clear').disabled=!n||working;
+  }
+  function render(){
+    const {groups,logged,stats,ids}=session();
+    rows=linkGroups(groups);
+    const q=$('dir-search').value.trim().toLowerCase().replace(/^@/,'');
+    const result=rows.filter(e=>(!filter.value||(filter.value==='start'?e.start:e.tags.includes(filter.value)))&&
+      [e.title,e.user,e.tags.join(' '),e.note].join(' ').toLowerCase().includes(q));
+    list.replaceChildren();
+    $('dir-count').textContent='Найдено '+result.length+' из '+rows.length;
+    $('dir-actions').hidden=$('dir-refresh').hidden=!logged;
+    $('dir-pick').disabled=working||!result.some(canUse);
+    $('dir-refresh').disabled=working;
+    $('dir-help').textContent=logged?'После вступления в Telegram нажмите «Обновить мои группы». Отметьте доступные чаты. Для Publisher доступны только отмеченные в каталоге площадки частных объявлений. Перед публикацией проверьте правила.':
+      'Откройте подходящие чаты и вступите в них в Telegram. Затем войдите в приложение и вернитесь сюда, чтобы добавить группы в Finder.';
+    for(const e of result){
+      const g=e.group,card=element('article',''),heading=element('label',''),name=element('strong',e.title);
+      if(canUse(e)){
+        const check=element('input','');check.type='checkbox';check.checked=chosen.has(e.user);check.disabled=working;
+        check.onchange=()=>{check.checked?chosen.add(e.user):chosen.delete(e.user);update()};
+        heading.append(check);
+      }
+      heading.append(name);
+      const meta=element('small',e.tags.join(' · ')+(e.start?' · Для старта':''));
+      const link=element('a','@'+e.user+' ↗');link.href='https://t.me/'+e.user;link.target='_blank';link.rel='noopener noreferrer';
+      const status=g?(g.protectedContent?'Защищённый чат':ids.has(g.id)?'✓ В Finder':'✓ Уже в группе'):'Открыть в Telegram';
+      const state=element('b',status+(g?.members?' · '+g.members.toLocaleString('ru')+' участников':''));
+      card.append(meta,heading,element('p',e.note),state,link);
+      if(canUse(e)&&e.sets)card.append(element('small','Доступно для набора Publisher'));
+      const stat=g&&stats.get(g.id);
+      if(stat)card.append(element('small','В базе за 30 дней · '+stat.total+' объявл. · только здесь '+stat.unique));
+      list.append(card);
+    }
+    if(!result.length)list.append(element('p','Ничего не найдено. Измените запрос или выберите «Все группы».'));
+    $('dir-pick').onclick=()=>{for(const e of result)if(canUse(e))chosen.add(e.user);render()};
+    update();
+  }
+  function open(){
+    if(session().blocked)return;
+    note.textContent='';render();box.showModal();box.scrollTop=0;
+  }
+  $('dir-open').onclick=$('dir-find').onclick=open;
+  $('dir-close').onclick=()=>box.close();
+  $('dir-search').oninput=filter.onchange=render;
+  $('dir-clear').onclick=()=>{chosen.clear();render()};
+  $('dir-refresh').onclick=async()=>{
+    if(working||session().blocked)return;
+    working=true;note.textContent='Сверяем группы с Telegram…';render();
+    try{note.textContent=await refresh()?'Группы обновлены.':'Не удалось обновить группы. Попробуйте ещё раз.'}
+    finally{working=false;render()}
+  };
+  $('dir-add').onclick=()=>{
+    if(working||session().blocked)return;
+    if(add(selected().map(e=>e.group.id))){box.close();chosen.clear()}
+    else note.textContent='Дождитесь завершения загрузки и повторите.';
+  };
+  $('dir-save').onclick=async()=>{
+    if(working||session().blocked)return;
+    const ids=[...new Set(selected().filter(e=>e.sets).map(e=>e.group.id))];
+    if(!ids.length)return;
+    working=true;render();
+    try{note.textContent=await save(ids)}finally{working=false;render()}
+  };
+  return ()=>{chosen.clear();box.close();list.replaceChildren();note.textContent='';$('dir-search').value='';filter.value=''};
+}

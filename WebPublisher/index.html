@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.8</title>
+  <title>TG Market Assistant 1.9</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
@@ -16,7 +16,7 @@
   <main id="app" hidden inert>
     <header class="masthead">
       <a class="brand" href="./"><img src="./icon.svg" width="38" height="38" alt="">TG Market Assistant</a>
-      <button id="how">Как пользоваться</button><a class="secondary" href="https://github.com/joinfraid2/tg-publisher/releases/latest">Версия для Windows</a>
+      <button id="dir-open">Каталог групп</button><button id="how">Как пользоваться</button><a class="secondary" href="https://github.com/joinfraid2/tg-publisher/releases/latest">Версия для Windows</a>
     </header>
     <aside id="load-box" hidden aria-label="Ход загрузки">
       <div class="load-head"><b id="load-title" role="status"></b><button id="load-close" type="button"></button></div>
@@ -26,6 +26,18 @@
     </aside>
     <p id="app-status" class="status" role="status">Загружаю веб-версию…</p>
 
+    <dialog id="directory" aria-labelledby="dir-title">
+      <div class="row spread"><h2 id="dir-title">Нячанг · Каталог групп</h2><button id="dir-close">Закрыть</button></div>
+      <p id="dir-help" class="hint"></p>
+      <div class="row dir-input"><label>Подборка<select id="dir-filter"><option value="">Все группы</option><option value="start">Для старта</option></select></label>
+      <label>Поиск<input type="search" id="dir-search" placeholder="Название, тема или @адрес"></label></div>
+      <div class="row spread"><small id="dir-count"></small><button id="dir-refresh">Обновить мои группы</button></div>
+      <div id="dir-actions" hidden><div class="row"><button id="dir-pick">Выбрать доступные в подборке</button><button id="dir-clear">Снять все</button></div>
+      <div class="row"><button class="primary" id="dir-add">Добавить в Finder</button><button id="dir-save">Создать набор Publisher</button></div></div>
+      <div role="status" id="dir-note"></div>
+      <div id="dir-list"></div>
+      <small>Описания собраны по публичным страницам Telegram. Правила и адреса могут меняться. «Только здесь» учитывает совпадения среди загруженных групп в этом браузере. Других продавцов и похожие товары алгоритм может не распознать.</small>
+    </dialog>
     <dialog id="guide" aria-labelledby="guide-title">
 <div class="row spread"><b id="step"></b><button id="skip">Закрыть</button></div>
 <div class="guide-grid">
@@ -38,7 +50,7 @@
 </dialog>
 <nav id="tabs" class="row tabs" hidden><button id="find-tab">Объявления</button><button id="sell-tab">Публикация</button><button id="me-tab">Вход</button></nav>
 <section id="market" hidden>
-<div class="row spread"><h1>Объявления</h1><span id="mode">Telegram · Нячанг</span></div>
+<div class="row spread"><h1>Объявления</h1><button id="dir-find">Найти группы Нячанга</button><span id="mode">Telegram · Нячанг</span></div>
 <div class="finder-nav"><label class="favorites"><input id="likes" type="checkbox"><span id="favorites-label">♥ Избранное</span></label>
 <label><input id="include-closed" type="checkbox"> Показать снятые и проданные</label></div>
 <p class="hint" id="favorites-tip" hidden>Избранное из выбранных групп за 30 дней. Чтобы вернуться к поиску, снова нажмите «Избранное».</p>

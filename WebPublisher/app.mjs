@@ -1,3 +1,4 @@
+import {setupDirectory} from './directory.mjs';
 import {beginProgress,loading} from "./progress.mjs";
 import {seal,unseal,vault} from "./vault.mjs";
 import { setupGuide } from "./guide.mjs";
@@ -435,6 +436,8 @@ async function loadGroups() {
       if (!dialog.isGroup || !entity || entity.left || entity.deactivated || entity.migratedTo) continue;
       list.push({
         id: String(dialog.id), title: dialog.title || "Группа без названия",
+        names:[entity.username,...(entity.usernames||[]).filter(u=>u.active).map(u=>u.username)].filter(Boolean),
+        members:entity.participantsCount,
         protectedContent: Boolean(entity.noforwards), peer: dialog.inputEntity, supergroup: Boolean(entity.megagroup),
         raw: `${entity.megagroup ? "c" : "g"}${entity.id}`,
         archived: Boolean(dialog.archived), unread: Boolean(dialog.unreadCount || dialog.dialog?.unreadMark),
@@ -454,8 +457,10 @@ async function loadGroups() {
     $("folders").replaceChildren(new Option("Все группы", ""), ...availableFolders.map(
       folder => new Option(folder.title, folder.id)));
     renderGroups();
+    cachedStats=null;
     status(`Групп загружено: ${groups.length}.`);
     progress.finish(folderError?'Группы загружены без папок':'Группы загружены', 'Групп: '+groups.length+(folderError?' · Нажмите «Обновить папки», чтобы повторить.':' · Папок: '+availableFolders.length),folderError);
+    return true;
   } catch (error) {
     if (client === current) {
       status(errorText(error), true);
@@ -1007,7 +1012,23 @@ function canStartApp() {
   return window.self === window.top && window.isSecureContext;
 }
 
-let market;
+let market,cachedStats;
+function directorySession(){
+  const blocked=Boolean(active||loading()||market.updating()||studioBusy);
+  if(!$('directory').open)cachedStats=null;
+  return {groups,logged:Boolean(account&&client),blocked,ids:market.selection(),
+    get stats(){return cachedStats??=market.directoryStats()}};
+}
+async function directorySet(ids){
+  const proposed=window.prompt('Название набора. Проверьте правила каждой группы перед отправкой.','Нячанг · Барахолки');
+  if(proposed===null)return '';
+  const name=safeName(proposed);
+  if(!name)return 'Введите название длиной от 1 до 80 символов.';
+  if(Object.keys(savedSets).some(k=>k.toLowerCase()===name.toLowerCase()))return 'Такой набор уже есть. Выберите другое название.';
+  savedSets[name]=ids;
+  const saved=await saveLocal('sets',savedSets);
+  return 'Набор «'+name+'» создан. Откройте «Публикация» → «Наборы».'+(saved?'':' Доступен только в этой вкладке.');
+}
 function startApp() {
   if (!canStartApp()) {
     $("boot-status").textContent = "Открой TG Market Assistant отдельной вкладкой по защищённому адресу.";
@@ -1018,6 +1039,7 @@ function startApp() {
   market = createMarket(()=>client,()=>Boolean(active));
   app.inert = false;
   app.hidden = false;
+  const clearDirectory=setupDirectory({session:directorySession,refresh:loadGroups,add:market.addGroups,save:directorySet});
   publisherTools();setupGuide();
   setupVault();
   login.addEventListener("submit", signIn);
@@ -1054,7 +1076,7 @@ function startApp() {
       draftReady=false;dirty=false;clearTimeout(draftTimer);draftVersion++;verified.clear();
       $('pub-progress').hidden=true;$('pub-wait').textContent='';$('retry-list').replaceChildren();
       $('saved-list').replaceChildren();$('gallery-img').removeAttribute('src');
-      market.logout();
+      clearDirectory();cachedStats=null;market.logout();
       selected.clear();
       ledger.clear();
       groups = [];
