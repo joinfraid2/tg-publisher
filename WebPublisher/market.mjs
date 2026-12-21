@@ -1,3 +1,4 @@
+import {migratePrices,recordPrice,priceExport} from './price-log.mjs';
 import {cities,defaultCity,fillCities,linkGroups} from './directory.mjs';
 import {recognize} from './recognize.mjs';
 import {saleMark,similar,bySeller,authorKnown,estimate} from './insights.mjs';
@@ -32,12 +33,12 @@ export function createMarket(client,busy){
     try{override=JSON.parse(localStorage.getItem(auto.priceKey))?.value}catch{}
     return withPrice(auto,override);
   }
-  function logFix(item,action,next=item,legacy=false,prices=null){
+  function logFix(item,action,next=item,legacy=false){
     const entries=state.corrections??=[];
     if(legacy&&(state.noLegacy||entries.some(e=>e.id===item.id)))return;
     entries.unshift({id:item.id,at:legacy?null:Date.now(),title:item.title,action,
       automatic:item.autoCat+' · '+item.autoDeal,before:legacy?null:item.cat+' · '+item.deal,
-      after:next.cat+' · '+next.deal,...prices});
+      after:next.cat+' · '+next.deal});
     entries.length=Math.min(300,entries.length);
     if(!legacy)persist();
   }
@@ -53,7 +54,7 @@ export function createMarket(client,busy){
       if(item)line.append(button('Открыть объявление',()=>{ $('changes').close();detail(item) }));
       list.append(line);
     }
-    if(!entries.length)list.append(node('p','Здесь появятся исправления цен и категорий.'));
+    if(!entries.length)list.append(node('p','Здесь появятся исправления категорий.'));
     $('changes-export').disabled=$('changes-clear').disabled=!entries.length;
   }
   $('changes-open').onclick=()=>{showLog();$('changes').showModal()};
@@ -63,10 +64,60 @@ export function createMarket(client,busy){
   };
   $('changes-export').onclick=()=>{
     const data=state.corrections.map(({id,at,...rest})=>({...rest,date:at?new Date(at).toISOString():null}));
-    const link=node('a');
-    link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
-    link.download='finder-corrections.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    downloadLog(JSON.stringify(data,null,2),'finder-corrections.json');
   };
+  function downloadLog(json,name){
+    const link=node('a');
+    link.href=URL.createObjectURL(new Blob([json],{type:'application/json'}));
+    link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+  };
+  const log=$('price-log'),preview=$('log-file');
+  for(const city of cities)$('log-city').add(new Option(city,city));
+  for(const category of cats)$('log-cat').add(new Option(category,category));
+  function selectedPrices(){
+    return (state.priceLog||[]).filter(e=>(!value('log-city')||e.city===value('log-city'))&&
+      (!value('log-cat')||e.category===value('log-cat')));
+  }
+  function showPrices(){
+    const list=$('log-list'),entries=selectedPrices();
+    list.replaceChildren();
+    $('log-count').textContent='Записей · '+entries.length+' из '+(state.priceLog?.length||0);
+    $('log-clear').disabled=!state.priceLog?.length;
+    $('log-preview').disabled=!entries.length;
+    if(!entries.length)list.append(node('p',state.priceLog?.length?'Измените фильтры.':'Нажмите «Неверная цена?» в карточке и сохраните исправление.'));
+    for(const e of entries){
+      const row=node('section'),meta=[e.at&&new Date(e.at).toLocaleString('ru'),e.city,e.category,e.deal].filter(Boolean);
+      row.append(node('small',meta.join(' · ')),node('strong',e.title),
+        node('div','Автоматически · '+e.automatic),
+        node('p',(e.undo?'Отмена':'Исправление')+' · '+e.before+' → '+e.after));
+      if(e.text){
+        const source=node('details');
+        source.append(node('summary','Исходный текст'),node('pre',e.text));row.append(source);
+      }else row.append(node('small','Старая запись без исходного текста'));
+      const current=rows.find(r=>e.priceKey?r.priceKey===e.priceKey:r.id===e.id);
+      if(current)row.append(button('Открыть объявление',()=>{log.close();detail(current)}));
+      list.append(row);
+    }
+  }
+  $('price-log-open').onclick=()=>{
+    $('log-city').value=$('log-cat').value='';
+    showPrices();log.showModal();log.scrollTop=0;
+  };
+  $('log-city').onchange=$('log-cat').onchange=showPrices;
+  $('price-log-close').onclick=()=>log.close();
+  log.onclose=()=>$('log-list').replaceChildren();
+  $('log-clear').onclick=()=>{
+    if(!confirm('Удалить журнал цен по всем городам? Исправленные цены в карточках останутся.'))return;
+    state.priceLog=[];persist();showPrices();
+  };
+  function updatePreview(){
+    $('log-json').textContent=JSON.stringify(priceExport(selectedPrices(),$('log-text').checked),null,2);
+  }
+  $('log-preview').onclick=()=>{$('log-text').checked=false;updatePreview();preview.showModal()};
+  $('log-text').onchange=updatePreview;
+  $('log-download').onclick=()=>downloadLog($('log-json').textContent,'finder-prices.json');
+  $('log-back').onclick=()=>preview.close();
+  preview.onclose=()=>{$('log-json').textContent='';$('log-text').checked=false};
   function showReport(){
     const list=$('report-list'),report=state.report;
     $('report-open').hidden=!report;
@@ -193,8 +244,8 @@ export function createMarket(client,busy){
     }catch{
       $('price-error').textContent='Браузер не дал сохранить исправление. Проверьте доступ к хранилищу.';return;
     }
-    logFix(item,undo?'Возврат к автоматической цене':'Исправлена цена',next,false,
-      {automatic:amount(auto),before:amount(item),after:amount(next)});
+    recordPrice(state,item,auto,next,undo,activeCity(),amount);
+    persist();
     for(const row of [...rows,...(pending||[])]){
       if(row.priceKey===item.priceKey)Object.assign(row,withPrice(originalPrice(row),value));
     }
@@ -296,6 +347,7 @@ export function createMarket(client,busy){
       if(owner!==current)return;
       store=local;
       state={...blank(),...prefs,feeds:feeds||{}};
+      migratePrices(state);
       if(!cities.includes(state.city))state.city=defaultCity;
       cityLabel();subscriptionsAfterSwitch();
       // Refresh cached price fields before building duplicate groups and price history.
@@ -513,7 +565,7 @@ export function createMarket(client,busy){
     $('sources').querySelectorAll('input,select,#mark-shown,#clear-all').forEach(x=>x.disabled=false);
     $('refresh-all').disabled=false;$('cache-note').textContent='';$('interval-find').value='15';$('depth').value='300';
     $('watch-list').replaceChildren();$('inbox').replaceChildren();$('badge').textContent='';
-    $('changes').close();$('read-report').close();$('changes-list').replaceChildren();showReport();
+    preview.close();log.close();$('changes').close();$('read-report').close();$('changes-list').replaceChildren();showReport();
     cityLabel();refreshState();version++;owner='';$('fix').close();visible=[];folders=[];$('finder-folder').replaceChildren(new Option('Все группы',''));$('finder-name').value='';$('marked').textContent='';saved.clear();seen.clear();picked.clear();rows=[];groups=[];until=0;
     for(const url of media.values())URL.revokeObjectURL(url);
     media.clear();$('details').close();$('detail-content').replaceChildren();$('choices').replaceChildren();$('sync').disabled=false;

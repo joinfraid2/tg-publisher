@@ -551,3 +551,13 @@ body:has(dialog[open]){overflow:hidden}
 #suggest :is(input,select){width:100%;min-width:0;min-height:44px}
 #suggest-status{color:#adcfff}
 #suggest-send:not([hidden]){display:block;text-align:center;padding:13px;border-radius:10px;background:#2464dc;color:white;text-decoration:none}
+
+#price-log,#log-file{width:min(710px,96vw);overflow-wrap:anywhere}
+#price-log>.row:first-child,#log-file>.row:first-child{position:sticky;top:0;background:var(--card);padding:6px 0;z-index:1}
+#price-log select{flex:1 1 155px;min-width:0}
+#price-log-open,#log-list summary{color:#94caff}
+#log-list section{padding:15px 0;border-top:1px solid var(--border);display:grid;grid-template-columns:minmax(0,1fr);gap:7px}
+#log-list small{color:var(--muted)}
+#log-list p{margin:0;color:#65ebc4}
+#log-list button{justify-self:start}
+#log-list pre,#log-json{white-space:pre-wrap;overflow-wrap:anywhere;background:#0b192d;padding:12px;border-radius:10px;font:14px/1.5 Inter,sans-serif;max-height:42dvh;overflow:auto}

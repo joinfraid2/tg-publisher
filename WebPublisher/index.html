@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.14</title>
+  <title>TG Market Assistant 1.15</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
@@ -86,11 +86,25 @@
 <div class="row"><button id="mark-shown">Выбрать видимые</button><button id="clear-all">Снять все</button><button id="reload-find">Обновить папки</button></div>
 <p id="marked" aria-live="polite"></p><div id="choices"></div><button id="sync" class="primary">Обновить объявления</button> <button id="refresh-all">Перечитать историю</button>
 <p class="hint" id="depth-hint">Лимит действует на сообщения каждой группы за 30 дней. Для проверки старых сообщений нажмите «Перечитать историю».</p>
-<div class="row"><button id="changes-open">Журнал исправлений</button><button id="report-open" hidden>Отчёт загрузки</button></div>
-</details><dialog id="changes"><form method="dialog" class="row spread"><h2>Журнал исправлений</h2><button>Закрыть</button></form>
+<div class="row"><button id="price-log-open">Журнал цен</button><button id="changes-open">Журнал категорий</button><button id="report-open" hidden>Отчёт загрузки</button></div>
+</details>
+<dialog id="price-log" aria-labelledby="price-log-title">
+<div class="row spread"><h2 id="price-log-title">Журнал цен</h2><button id="price-log-close">Закрыть</button></div>
+<p class="hint">Последние 300 исправлений и отмен для вашего аккаунта. Хранятся в этом браузере без шифрования сессии. Автоматической отправки нет.</p>
+<div class="row"><select id="log-city" aria-label="Город"><option value="">Все города</option></select><select id="log-cat" aria-label="Категория"><option value="">Все категории</option></select></div>
+<div class="row"><small id="log-count"></small><button id="log-preview">Подготовить JSON</button><button id="log-clear">Очистить весь журнал цен</button></div>
+<div id="log-list"></div>
+</dialog>
+<dialog id="log-file" aria-labelledby="log-file-title">
+<div class="row spread"><h2 id="log-file-title">Проверка выгрузки</h2><button id="log-back">Назад</button></div>
+<label class="price-none"><input type="checkbox" id="log-text"> Добавить тексты объявлений</label>
+<p class="hint">В файл войдут записи по выбранным фильтрам. Ссылки и часть контактов скрываются автоматически. Проверьте, что в тексте не осталось личных данных.</p>
+<pre id="log-json"></pre><button class="primary" id="log-download">Скачать JSON</button>
+</dialog>
+<dialog id="changes"><form method="dialog" class="row spread"><h2>Журнал категорий</h2><button>Закрыть</button></form>
 <p class="hint">Последние 300 действий в этом браузере. Старые исправления появляются при загрузке соответствующих карточек. Открытие формы не меняет данные.</p>
 <div class="row"><button id="changes-export">Скачать JSON</button><button id="changes-clear">Очистить журнал</button></div>
-<p class="hint">Файл содержит заголовки, категории и цены. Проверьте текст перед передачей другим людям.</p>
+<p class="hint">Файл содержит заголовки и категории. Проверьте текст перед передачей другим людям.</p>
 <div id="changes-list"></div></dialog>
 <dialog id="read-report"><form method="dialog" class="row spread"><h2>Отчёт загрузки</h2><button>Закрыть</button></form>
 <p class="hint">Считаются сообщения Telegram, включая фото и обычную переписку. Число карточек указано до объединения дублей и применения фильтров.</p><div id="report-list"></div></dialog>
@@ -138,7 +152,7 @@
 <label><span id="price-label">Цена, ₫</span><input type="text" autocomplete="off" inputmode="numeric" id="price-input" maxlength="24" placeholder="8 500 000" aria-describedby="price-error"></label>
 <label class="price-none"><input type="checkbox" id="price-none"> Цена не указана</label>
 <p id="price-error" class="error" role="alert"></p>
-<p class="hint">Исправление видно только вам в этом браузере. Пост в Telegram не изменится.</p>
+<p class="hint">Текст и исправление сохраняются в журнале цен этого браузера. В Telegram ничего не изменится.</p>
 <button type="submit" id="price-save" class="primary">Сохранить</button>
 <button type="button" id="price-undo">Вернуть автоопределение</button>
 </form></dialog>
