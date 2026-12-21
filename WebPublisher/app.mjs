@@ -127,8 +127,16 @@ function loadDraft(d,files){
   selected.clear();
   for(const id of d?.groups||[])selected.add(id);
   updatePhotos((d?.separateFiles?files:d?.files)||[]);
-  restoring=false;draftReady=true;photosDirty=false;
+  restoring=false;draftReady=true;photosDirty=false;bodyCount();
   $('draft-state').textContent=d?'Черновик восстановлен':'';
+}
+// Telegram limits: 1024 characters for a caption with photos, 4096 for text only.
+function bodyCount(){
+  const limit=photos.length?1024:4096,length=$('body').value.trim().length;
+  const el=$('body-count');
+  el.textContent=length?length.toLocaleString('ru')+' / '+limit.toLocaleString('ru')+(photos.length?' с фото':''):'';
+  el.dataset.error=String(length>limit);
+  $('body').setAttribute('aria-invalid',String(length>limit));
 }
 function waitNotice(){
   const seconds=Math.ceil((nextSendAt-Date.now())/1000);
@@ -175,6 +183,7 @@ function publisherTools(){
   $('photo-folders').hidden=!(window.showDirectoryPicker&&window.showOpenFilePicker);
   $('add-folder').onclick=chooseFolder;
   for(const id of ['body','interval'])$(id).addEventListener('input',changed);
+  $('body').addEventListener('input',bodyCount);
   $('save-draft').onclick=writeDraft;
   window.addEventListener('pagehide',()=>{if(dirty)writeDraft()});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&dirty)writeDraft()});
@@ -596,7 +605,7 @@ function updatePhotos(files = []) {
   $("photo").value = "";
   showPhotos($("photo-list"), true);
   $('preview-all').disabled=!photos.length;$('remove-all').disabled=!photos.length;
-  if(!restoring)photosDirty=true;changed();
+  if(!restoring)photosDirty=true;bodyCount();changed();
 }
 
 function daysAgo(time) {
@@ -656,6 +665,7 @@ function setBusy(enabled) {
   for (const id of ["logout", "lock", "save-session", "reload", "body", "photo", "interval", "publish-mode", "schedule-date",
     "unselect","remove-all","import-studio","import-pc","open-templates", "open-sets", "resume", "open-schedule", "repeat"]) $(id).disabled = enabled;
   $("stop").disabled = !enabled;
+  $("stop").hidden = !enabled;
   showPhotos($("photo-list"), true);
   renderGroups();
 }

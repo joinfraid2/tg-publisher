@@ -190,52 +190,76 @@
       <p class="hint">Вход выполняется напрямую через Telegram. Не передавайте коды и API hash другим людям. Без сохранения сессия доступна только в этой вкладке. При сохранении шифруются данные входа. Черновики, шаблоны и журнал хранятся отдельно без этого шифрования. Для завершения сеанса Telegram нажмите «Выйти из Telegram».</p>
     </section>
 
-    <section id="workspace" hidden aria-label="Публикация">
-      <div class="columns">
-        <section class="card" aria-labelledby="draft-title">
-          <div class="row spread"><h2 id="draft-title">Объявление</h2><button id="open-templates">Шаблоны</button></div>
-          <label>Текст<textarea id="body" rows="6" placeholder="Напишите текст объявления"></textarea></label>
-          <label for="photo" class="file-label">Прикрепить фото</label>
-          <input id="photo" type="file" accept="image/jpeg,image/png" multiple>
-          <details id="photo-folders" hidden><summary>Недавние папки</summary>
-          <p class="hint">Добавьте папку и нажмите её название для выбора фото. В браузере сохраняются ссылки на пять последних папок.</p>
-          <button id="add-folder">Добавить папку</button><div class="row" id="recent-folders"></div></details>
-          <p class="hint">До 10 фото JPEG или PNG, до 10 МБ каждое.</p>
-          <div class="row"><button id="preview-all">Просмотреть фото</button><button id="remove-all">Убрать все фото</button></div>
-          <div id="photo-list" class="photos"></div>
+    <section id="workspace" hidden aria-labelledby="pub-title">
+      <header class="pub-head">
+        <div><h1 id="pub-title">Публикация</h1>
+          <p class="hint">Подготовьте объявление, отметьте группы и проверьте всё перед отправкой. Без подтверждения ничего не уйдёт.</p></div>
+        <div class="row pub-tools"><button id="open-templates">Шаблоны</button><button id="open-schedule">Отложенные</button></div>
+      </header>
+      <div class="columns pub-columns">
+        <section class="card pub-step" aria-labelledby="draft-title">
+          <div class="step-head"><h2 id="draft-title"><span class="step-n" aria-hidden="true">1</span>Объявление</h2>
+            <small id="draft-state" aria-live="polite"></small></div>
+          <label class="field">Текст<textarea id="body" rows="7" placeholder="Что продаёте, состояние, цена, район и как связаться"></textarea></label>
+          <small id="body-count" class="counter" aria-live="polite"></small>
+          <div class="photo-zone">
+            <div class="photo-head"><strong>Фотографии</strong><small class="hint">До 10 фото JPEG или PNG, до 10 МБ каждое</small></div>
+            <input id="photo" class="visually-hidden" type="file" accept="image/jpeg,image/png" multiple>
+            <label for="photo" class="file-button">＋ Добавить фото</label>
+            <details id="photo-folders" hidden><summary>Недавние папки</summary>
+              <p class="hint">Добавьте папку и нажмите её название, чтобы выбрать фото. Браузер помнит пять последних папок.</p>
+              <button id="add-folder">Добавить папку</button><div class="row" id="recent-folders"></div></details>
+            <div id="photo-list" class="photos"></div>
+            <div class="row photo-actions"><button id="preview-all" class="quiet">Просмотреть</button><button id="remove-all" class="quiet">Убрать все</button></div>
+          </div>
+          <div class="step-foot"><button id="save-draft" class="quiet">Сохранить черновик</button>
+            <small class="hint">Черновик сохраняется автоматически в этом браузере, без шифрования.</small></div>
         </section>
-        <section class="card" aria-labelledby="targets-title">
-          <div class="row spread"><h2 id="targets-title">Группы</h2><div class="row"><button id="open-sets">Наборы</button><button id="reload">Обновить группы</button></div></div>
-          <label>Папка Telegram<select id="folders"><option value="">Все группы</option></select></label>
-          <label>Найти группу<input id="search" type="search" placeholder="Название группы"></label>
-          <button id="unselect">Снять выбор</button>
-          <p id="selection-count" class="hint" aria-live="polite">Выбрано 0</p>
+        <section class="card pub-step" aria-labelledby="targets-title">
+          <div class="step-head"><h2 id="targets-title"><span class="step-n" aria-hidden="true">2</span>Группы</h2>
+            <div class="row"><button id="open-sets" class="quiet">Наборы</button><button id="reload" class="quiet">Обновить группы</button></div></div>
+          <div class="group-filters">
+            <label class="field">Папка Telegram<select id="folders"><option value="">Все группы</option></select></label>
+            <label class="field">Найти группу<input id="search" type="search" placeholder="Название или @адрес"></label>
+          </div>
+          <div class="row spread selection-bar"><strong id="selection-count" aria-live="polite">Выбрано 0</strong><button id="unselect" class="quiet">Снять выбор</button></div>
           <div id="groups" class="list"></div>
         </section>
       </div>
-      <section class="card" aria-labelledby="queue-title">
-        <div class="row spread"><h2 id="queue-title">Отправка</h2>
-          <label class="interval">Пауза между группами, сек.<input id="interval" type="number" min="30" max="86400" value="60"></label></div>
-        <label>Режим<select id="publish-mode"><option value="now">Отправить сейчас</option><option value="schedule">По расписанию Telegram</option></select></label>
-        <div id="schedule-fields" hidden><label>Дата и время<input id="schedule-date" type="datetime-local"></label>
-          <p id="schedule-note" class="hint" aria-live="polite"></p></div>
-        <label class="group"><input id="repeat" type="checkbox">Разрешить повторную публикацию</label>
-        <p class="hint">Оставьте вкладку открытой, пока очередь отправляется или передаётся Telegram.</p>
-        <div class="row"><button id="save-draft">Сохранить черновик</button><small id="draft-state"></small></div>
-        <small class="hint">Черновик с фото, группами и паузой автоматически сохраняется в этом браузере без шифрования. При восстановлении ничего не отправляется.</small>
-        <div id="pub-wait" role="status"></div><div id="pub-progress" hidden><strong id="pub-step"></strong><progress id="pub-bar"></progress></div>
-        <div class="row"><button id="review" class="primary">Проверить и отправить</button><button id="stop" disabled>Остановить</button>
-          <button id="resume" hidden>Исправить пропуски</button><button id="open-schedule">Отложенные</button></div>
+      <section class="card pub-step" aria-labelledby="queue-title">
+        <div class="step-head"><h2 id="queue-title"><span class="step-n" aria-hidden="true">3</span>Отправка</h2></div>
+        <div class="send-settings">
+          <label class="field">Когда отправить<select id="publish-mode"><option value="now">Сейчас</option><option value="schedule">По расписанию Telegram</option></select></label>
+          <label class="field interval">Пауза между группами, сек.<input id="interval" type="number" min="30" max="86400" value="60"></label>
+          <div id="schedule-fields" class="field" hidden><label class="field">Дата и время первой публикации<input id="schedule-date" type="datetime-local"></label>
+            <small id="schedule-note" class="hint" aria-live="polite"></small></div>
+        </div>
+        <label class="check"><input id="repeat" type="checkbox"><span>Разрешить повторную публикацию<small>Отправить тот же текст и фото в группы, куда они уже ушли</small></span></label>
+        <div id="pub-wait" role="status"></div>
+        <div id="pub-progress" hidden><strong id="pub-step"></strong><progress id="pub-bar"></progress></div>
+        <div class="action-bar">
+          <button id="review" class="primary">Проверить и отправить</button>
+          <button id="stop" disabled hidden>Остановить</button>
+          <button id="resume" hidden>Исправить пропуски</button>
+        </div>
+        <p class="hint">Оставьте вкладку открытой и на виду, пока идёт отправка или передача в Telegram.</p>
         <p id="storage-note" class="hint" hidden>Браузер ограничил хранение данных. Шаблоны, наборы и журнал доступны только в этой вкладке.</p>
-        <details><summary>Перенос шаблонов и настроек</summary>
-          <p class="hint">Копия содержит шаблоны с фото, наборы групп и паузу. Файл без шифрования. Данные входа и журнал в него не входят.</p>
-          <div class="row"><button id="export-studio">Скачать копию</button><button id="import-studio">Загрузить копию</button><button id="import-pc">Из папки TG Publisher</button></div>
+      </section>
+      <div class="columns pub-secondary">
+        <section class="card" aria-labelledby="journal-title">
+          <h2 id="journal-title">Журнал отправки</h2>
+          <ol id="journal" class="journal" aria-live="polite"></ol>
+          <p class="hint empty-note">Здесь появятся результаты отправки.</p>
+        </section>
+        <section class="card" aria-labelledby="transfer-title">
+          <h2 id="transfer-title">Перенос шаблонов и настроек</h2>
+          <p class="hint">Копия содержит шаблоны с фото, наборы групп и паузу. Файл без шифрования, данные входа и журнал в него не входят.</p>
+          <div class="row"><button id="export-studio" class="quiet">Скачать копию</button><button id="import-studio" class="quiet">Загрузить копию</button><button id="import-pc" class="quiet">Из папки TG Publisher</button></div>
           <input type="file" id="backup-file" accept=".json" hidden><input type="file" id="pc-folder" webkitdirectory multiple hidden>
           <p class="hint">Для переноса с ПК выберите только папку data/templates. Одинаковые имена будут переименованы.</p>
-          <p id="import-result" role="status"></p></details>
-        <h3>Журнал отправки</h3>
-        <ol id="journal" class="journal" aria-live="polite"></ol>
-      </section>
+          <p id="import-result" role="status"></p>
+        </section>
+      </div>
     </section>
         <dialog id="protect">
         <form method="dialog" id="protect-form" autocomplete="off">
