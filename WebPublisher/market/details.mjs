@@ -1,7 +1,7 @@
 // Listing details: gallery, similar items, checks and estimates.
-import {$, currencyHint, finderState, money, node, picked} from "./context.mjs";
+import {$, currencyHint, finderState, money, node, picked, saved} from "./context.mjs";
 import {button} from "./feed.mjs";
-import {amount, describeItem, priceButton} from "./price-edit.mjs";
+import {amount, priceButton} from "./price-edit.mjs";
 import {authorKnown, bySeller, estimate, saleMark, similar} from "../insights.mjs";
 import {parse} from "../pricing.mjs";
 import {persist} from "./city.mjs";
@@ -111,24 +111,30 @@ function inspect(item,content,frame){
 }
 let refreshAfterDetail=false;
 
+// Large photo with arrows, counter and a strip of thumbnails.
 function albumView(item,frame,content){
   const total=item.photos?.length||0;
-  if(total<2)return picture(item,0,true);
   const gallery=node('div',null,'ad-gallery');
   gallery.setAttribute('role','group');
   gallery.setAttribute('aria-label','Фотографии объявления');
+  let image=picture(item,frame.photo,true);
+  if(total<2){gallery.append(image);return gallery}
   const counter=node('span',null,'ad-counter');
   counter.setAttribute('aria-live','polite');
-  let image=picture(item,frame.photo,true);
-  function update(){counter.textContent=(frame.photo+1)+' / '+total}
-  function move(step){
-    finderState.currentPhoto=frame.photo=(frame.photo+step+total)%total;
+  const thumbs=node('div',null,'ad-thumbs');
+  function update(){
+    counter.textContent=(frame.photo+1)+' / '+total;
+    [...thumbs.children].forEach((t,i)=>t.setAttribute('aria-current',String(i===frame.photo)));
+  }
+  function show(index){
+    finderState.currentPhoto=frame.photo=(index+total)%total;
     const next=picture(item,finderState.currentPhoto,true);
     image.replaceWith(next);image=next;
     const note=content.querySelector('.photo-result');
     if(note)note.textContent='';
     update();
   }
+  const move=step=>show(frame.photo+step);
   gallery.append(image,counter);
   for(const step of [-1,1]){
     const arrow=button('',()=>move(step));
@@ -136,9 +142,37 @@ function albumView(item,frame,content){
     arrow.setAttribute('aria-label',step<0?'Предыдущее фото':'Следующее фото');
     gallery.append(arrow);
   }
+  for(let i=0;i<total;i++){
+    const t=button('',()=>show(i));
+    t.className='ad-thumb';t.setAttribute('aria-label','Фото '+(i+1));
+    t.append(picture(item,i));
+    thumbs.append(t);
+  }
   enableSwipe(gallery,move);
   update();
-  return gallery;
+  const wrap=node('div',null,'ad-media');
+  wrap.append(gallery,thumbs);
+  return wrap;
+}
+
+// Seller text: long posts are folded to a few lines with a toggle.
+function sellerText(item){
+  const box=node('section',null,'detail-text');
+  box.append(node('h3','Описание'));
+  if(item.split)box.append(node('p',item.line,'detail-note'),node('p','Фото относятся ко всему посту. Продавец перечислил несколько товаров.','detail-note'));
+  const text=node('p',item.text,'seller-text');
+  box.append(text);
+  if(item.text.length>360||item.text.split('\n').length>7){
+    text.classList.add('folded');
+    const toggle=button('Показать полностью',()=>{
+      const open=text.classList.toggle('folded');
+      toggle.textContent=open?'Показать полностью':'Свернуть';
+    });
+    toggle.className='text-toggle';
+    box.append(toggle);
+  }
+  box.append(node('small','Источник · '+item.source,'seller-source'));
+  return box;
 }
 
 export function detail(item,frame={photo:0}){
@@ -149,31 +183,45 @@ export function detail(item,frame={photo:0}){
   $('detail-title').textContent=cleanTitle(item.title);
   const content=$('detail-content');
   content.replaceChildren();
-  if(item.photos?.length)content.append(albumView(item,frame,content));
-  // Price, what it is and where.
+  const layout=node('div',null,'detail-layout'+(item.photos?.length?'':' no-media'));
+  if(item.photos?.length)layout.append(albumView(item,frame,content));
+  // Price, facts and the main actions next to the photos.
+  const info=node('div',null,'detail-info');
   const head=node('section',null,'detail-head');
   head.append(currencyHint(node('h2',amount(item),'detail-price'),[item]));
-  head.append(node('p',[describeItem(item),item.area!=='Район не указан'?item.area:'',new Date(item.date).toLocaleDateString('ru-RU',{day:'numeric',month:'long'})].filter(Boolean).join(' · '),'detail-meta'));
+  const facts=node('div',null,'detail-facts');
+  for(const fact of [item.cat,item.subtype,item.cat==='Мототранспорт'&&item.cc?item.cc.toLocaleString('ru')+' см³':'',item.deal,
+    item.area!=='Район не указан'?item.area:'',new Date(item.date).toLocaleDateString('ru-RU',{day:'numeric',month:'long'})].filter(Boolean))facts.append(node('span',fact,'fact'));
+  if(item.closed)facts.prepend(node('span',item.closed,'fact fact-closed'));
+  if(item.edited)facts.append(node('span','исправлено','fact'));
+  head.append(facts);
   const extra=[item.deposit?'Депозит · '+money(item.deposit):'',item.fee?'Плата за переуступку · '+money(item.fee):''].filter(Boolean);
-  if(extra.length)head.append(node('p',extra.join(' · '),'detail-meta'));
+  if(extra.length)head.append(node('p',extra.join(' · '),'detail-extra'));
   if(item.hint?.usd)head.append(node('p','Цена указана в долларах: '+item.hint.raw+'. Сумма в донгах приблизительная, по справочному курсу ЦБ РФ. Она не участвует в фильтре цены и статистике.','detail-note'));
   else if(item.hint)head.append(node('p','Разрядность цены неясна. Это предположение. Уточните цену у продавца. Оценка не участвует в фильтре цены и статистике.','detail-note'));
   if(item.prices?.length>1)head.append(node('p','В посте несколько сумм. Проверьте их в тексте. В медиану они не включены.','detail-note'));
   if(item.history?.length>1&&!item.edited&&item.manualPrice===undefined)head.append(node('p','История цен\n'+item.history.map(h=>new Date(h.date).toLocaleDateString('ru-RU')+' · '+money(h.cost)).join('\n'),'detail-history'));
-  content.append(head);
-  // The seller's own words.
-  const seller=node('section',null,'detail-text');
-  if(item.split)seller.append(node('p',item.line,'detail-note'),node('p','Фото относятся ко всему посту. Продавец перечислил несколько товаров.','detail-note'));
-  seller.append(node('p',item.text,'seller-text'),node('small',item.source,'seller-source'));
-  content.append(seller);
+  info.append(head);
   const parts=inspect(item,content,frame);
+  const main=node('div',null,'detail-main');
   if(item.link){
     const a=node('a','Открыть в Telegram ↗','button primary');a.href=item.link;a.target='_blank';a.rel='noopener noreferrer';
-    parts.tools.prepend(a);
+    main.append(a);
   }
-  content.append(parts.tools);
-  if(parts.panel)content.append(parts.panel);
-  content.append(parts.inquiry,parts.related);
+  const isSaved=()=>item.aliases?.some(k=>saved.has(k))||saved.has(item.key);
+  const fav=button('',()=>{
+    if(isSaved())for(const k of item.aliases||[item.key])saved.delete(k);else saved.add(item.key);
+    persist();paintFav();refreshAfterDetail=true;
+  });
+  fav.className='fav-toggle';
+  const paintFav=()=>{fav.textContent=isSaved()?'♥ В избранном':'♡ В избранное';fav.setAttribute('aria-pressed',String(isSaved()))};
+  paintFav();
+  main.append(fav);
+  info.append(main,parts.tools);
+  if(parts.panel)info.append(parts.panel);
+  info.append(parts.inquiry,sellerText(item));
+  layout.append(info);
+  content.append(layout,parts.related);
   const siblings=(finderState.pending||finderState.rows).filter(r=>r.pid===item.pid);
   if(siblings.length>1){
     const positions=node('section',null,'post-positions');
