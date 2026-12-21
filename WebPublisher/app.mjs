@@ -1,3 +1,4 @@
+import {enableSwipe} from './swipe.mjs';
 import {setupDirectory} from './directory.mjs';
 import {beginProgress,loading} from "./progress.mjs";
 import {seal,unseal,vault} from "./vault.mjs";
@@ -160,6 +161,7 @@ function publisherTools(){
   $('unselect').onclick=()=>{selected.clear();renderGroups();changed()};
   $('remove-all').onclick=()=>{if(photos.length&&confirm('Убрать все фотографии?'))updatePhotos()};
   $('preview-all').onclick=()=>previewAt(0);
+  enableSwipe($('gallery-img'),step=>previewAt(galleryIndex+step));
   $('prev-img').onclick=()=>previewAt(galleryIndex-1);
   $('next-img').onclick=()=>previewAt(galleryIndex+1);
   $('gallery').onkeydown=e=>{

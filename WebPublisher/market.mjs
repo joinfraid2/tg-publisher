@@ -1,3 +1,4 @@
+import {enableSwipe} from './swipe.mjs';
 import {migratePrices,recordPrice,priceExport} from './price-log.mjs';
 import {cities,defaultCity,fillCities,linkGroups} from './directory.mjs';
 import {recognize} from './recognize.mjs';
@@ -728,13 +729,14 @@ export function createMarket(client,busy){
     }}
   }
   let chain=Promise.resolve();
+  let detailChain=Promise.resolve();
   const photoRequests=new Map();
-  function picture(item,index=0){
+  function picture(item,index=0,large=false){
     const mid=item.photos?.[index],box=node('div',null,'cover');
     if(!mid){box.classList.add('no-photo');box.textContent='Нет фото';return box}
-    const gen=version,key=item.gid+':'+mid;
+    const gen=version,key=item.gid+':'+mid+(large?':large':'');
     box.textContent='Загрузка…';
-    chain=chain.then(async()=>{
+    const job=(large?detailChain:chain).then(async()=>{
       if(gen!==version||!box.isConnected)return;
       if(!media.has(key)){
         if(Date.now()<until){box.textContent='Пауза Telegram';return}
@@ -750,15 +752,17 @@ export function createMarket(client,busy){
         const photo=album.find(m=>m?.id===mid);
         if(!photo?.photo||photo.noforwards)throw Error();
         const sizes=(photo.photo.sizes||[]).filter(s=>s.w>0).sort((a,b)=>a.w-b.w);
-        const thumb=sizes.find(s=>s.w>=320)??sizes.at(-1);
+        const thumb=sizes.find(s=>s.w>=(large?1024:320))??sizes.at(-1);
         const data=await client().downloadMedia(photo,{thumb});
         if(gen!==version)return;
         if(!data?.length)throw Error();
+        if(media.has(key))URL.revokeObjectURL(media.get(key));
         if(media.size>=200){const oldest=media.keys().next().value;URL.revokeObjectURL(media.get(oldest));media.delete(oldest)}
         media.set(key,URL.createObjectURL(new Blob([data],{type:'image/jpeg'})));
       }
       const img=node('img');img.alt=item.split?'Общий альбом':item.title;img.src=media.get(key);box.replaceChildren(img);
     }).catch(e=>{if(gen===version&&e.seconds)until=Date.now()+e.seconds*1000;box.textContent='Фото недоступно'});
+    if(large)detailChain=job;else chain=job;
     return box;
   }
   function cover(item){
@@ -894,18 +898,50 @@ export function createMarket(client,busy){
     if(previous)detail(previous.item,previous);
   };
   let currentPhoto=0;
+  function albumView(item,frame,content){
+    const total=item.photos?.length||0;
+    if(total<2)return picture(item,0,true);
+    const gallery=node('div',null,'ad-gallery');
+    gallery.setAttribute('role','group');
+    gallery.setAttribute('aria-label','Фотографии объявления');
+    const counter=node('span',null,'ad-counter');
+    counter.setAttribute('aria-live','polite');
+    let image=picture(item,frame.photo,true);
+    function update(){counter.textContent=(frame.photo+1)+' / '+total}
+    function move(step){
+      currentPhoto=frame.photo=(frame.photo+step+total)%total;
+      const next=picture(item,currentPhoto,true);
+      image.replaceWith(next);image=next;
+      const note=content.querySelector('.photo-result');
+      if(note)note.textContent='';
+      update();
+    }
+    gallery.append(image,counter);
+    for(const step of [-1,1]){
+      const arrow=button('',()=>move(step));
+      arrow.className=step<0?'ad-prev':'ad-next';
+      arrow.setAttribute('aria-label',step<0?'Предыдущее фото':'Следующее фото');
+      gallery.append(arrow);
+    }
+    enableSwipe(gallery,move);
+    update();
+    return gallery;
+  }
+  $('details').addEventListener('keydown',e=>{
+    if(e.defaultPrevented||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||
+      e.target.closest('input,textarea,select,[contenteditable]'))return;
+    const side=e.key==='ArrowLeft'?'.ad-prev':e.key==='ArrowRight'?'.ad-next':null;
+    const arrow=side&&$('detail-content').querySelector(side);
+    if(arrow){e.preventDefault();arrow.click()}
+  });
   function detail(item,frame={photo:0}){
     currentPhoto=frame.photo;
     if(!$('details').open)detailTrail.length=0;
     $('back-detail').hidden=!detailTrail.length;
     if(!frame.list&&!frame.restoring)readItem(item);
     const content=$('detail-content');
-    content.replaceChildren(node('h2',amount(item)),node('p',describeItem(item)),picture(item,frame.photo));
+    content.replaceChildren(node('h2',amount(item)),node('p',describeItem(item)),albumView(item,frame,content));
     if(item.deal!=='Бесплатно')content.insertBefore(priceButton(item),content.querySelector('p'));
-    if(item.photos?.length>1){
-      let i=0;const b=node('button','Следующее фото · 1 / '+item.photos.length);
-      b.onclick=()=>{const note=content.querySelector('.photo-result');if(note)note.textContent='';currentPhoto=frame.photo=i=(i+1)%item.photos.length;content.querySelector(".cover").replaceWith(picture(item,i));b.textContent='Следующее фото · '+(i+1)+' / '+item.photos.length};content.append(b);
-    }
     const description=node('p',item.text,'seller-text'),source=node('small',item.source,'seller-source');
     if(mobile.matches)content.append(description,source);
     inspect(item,content,frame);
