@@ -63,6 +63,10 @@ python -m http.server 8080 --bind 127.0.0.1 --directory dist
 
 Без доступа к storage.googleapis.com можно собрать версию для разработки: `TGMA_SKIP_VISION=1 npm run build`. В ней распознавание фото отключено, публиковать такую сборку нельзя.
 
+## Автоматическая публикация
+
+После каждого влития в ветку `tg-market-assistant` GitHub Actions запускает тесты, собирает приложение и выкладывает именно эту сборку на Cloudflare. Для этого в настройках репозитория (Settings → Secrets and variables → Actions) нужны секреты `CLOUDFLARE_API_TOKEN` (токен по шаблону «Edit Cloudflare Workers») и `CLOUDFLARE_ACCOUNT_ID`. Без них публикация пропускается с предупреждением. Повторить публикацию вручную можно в Actions → TG Market Assistant → Run workflow.
+
 ## Участие в проекте
 
 Для изменений веб-приложения создавайте pull request в ветку `tg-market-assistant`. Тесты, аудит зависимостей и сборка запускаются автоматически в GitHub Actions. Для исправлений распознавания цен или категорий добавьте тест с вымышленным примером.
