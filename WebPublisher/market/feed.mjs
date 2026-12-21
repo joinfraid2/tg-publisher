@@ -9,6 +9,7 @@ import {identify, logFix} from "./corrections.mjs";
 import {render} from "./cards.mjs";
 import {photoRequests} from "./photos.mjs";
 import {reset} from "./layout.mjs";
+import {ago} from "../listing-format.mjs";
 
 export function schedule(){
   clearInterval(finderState.ticker);
@@ -24,7 +25,16 @@ export function tick(){
   const waiting=!finderState.state.ids.length||finderState.state.ids.some(id=>!finderState.state.feeds[id]);
   $('next-find').textContent=finderState.running?'Обновляем…':!Number(value('interval-find'))?'Автообновление выключено':
     !finderState.due||waiting?'После загрузки групп':finderState.until>now?'Пауза Telegram · '+time:left>0?'До обновления '+time:'Ожидаем обновления';
+  syncStatus();
   if(finderState.due&&left<=0&&!waiting&&!finderState.running&&finderState.ready&&finderState.owner&&!finderState.busy()&&!loading()&&!document.querySelector('dialog[open]'))sync(false,true);
+}
+// "Обновлено 5 мин назад · следующее через 09:41" above the feed.
+export function syncStatus(){
+  const now=Date.now(),last=finderState.state.lastSync;
+  const auto=Number(value('interval-find'))&&finderState.due>now?' · следующее через '+Math.ceil((finderState.due-now)/60000)+' мин':'';
+  $('sync-status').textContent=finderState.running?'Обновляем объявления…':
+    finderState.until>now?'Пауза Telegram до '+new Date(finderState.until).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):
+    last?'Обновлено '+ago(last,now)+auto:'Ещё не обновлялось';
 }
 export function showPending(){
   const btn=$('show-new');
@@ -94,37 +104,38 @@ export async function rebuild(ids,gen,fresh=new Set(),background=false){
 }
 
 export function initFeed(){
+  setInterval(()=>{if(finderState.owner)syncStatus()},30000);
   $('show-new').onclick=()=>{
     if(!finderState.pending)return;
     finderState.rows=finderState.pending;finderState.pending=null;subscriptions();render();
     $('tiles').scrollIntoView({block:'start'});
-};
-$('subscribe').onclick=()=>{
-  const f={...filters(),likes:false,sort:''};
-  if(!finderState.state.watches.some(x=>JSON.stringify(x)===JSON.stringify(f)))finderState.state.watches.push(f);
-  subscriptions();persist();
-};
-$('notify').onclick=async()=>{
-  const current=finderState.owner;
-  if(!finderState.state.notify){
-    try{
-      if(!window.Notification||await Notification.requestPermission()!=='granted')throw Error();
-      if(current!==finderState.owner)return;
-      finderState.state.notify=true;
-    }catch{alert('Системные уведомления недоступны. Новинки останутся в разделе подписок.');return}
-  }else finderState.state.notify=false;
-  subscriptions();persist();
-};
-$('read-all').onclick=()=>{finderState.state.inbox=[];subscriptions();persist()};
-$('interval-find').onchange=()=>{schedule();persist()};
-$('erase-catalog').onclick=()=>{
-  if(finderState.running||loading()||!confirm('Удалить объявления, журнал, историю цен, избранное, подписки и настройки поиска этого аккаунта? Ручные исправления сохранятся.'))return;
-  finderState.state={...blank(),city:activeCity()};saved.clear();seen.clear();finderState.seenDirty=true;finderState.rows=[];finderState.pending=null;clearInterval(finderState.ticker);
-  for(const url of media.values())URL.revokeObjectURL(url);
-  media.clear();photoRequests.clear();$('detail-content').replaceChildren();
-  $('depth').value='300';$('interval-find').value='15';$('finder-folder').value='';$('finder-name').value='';
-  for(const c of $('choices').querySelectorAll('input'))c.checked=false;
-  reset();filterGroups();subscriptions();persist(true);schedule();showReport();$('changes-list').replaceChildren();
-  $('info').textContent='Локальная база очищена.';
-};
+  };
+  $('subscribe').onclick=()=>{
+    const f={...filters(),likes:false,sort:''};
+    if(!finderState.state.watches.some(x=>JSON.stringify(x)===JSON.stringify(f)))finderState.state.watches.push(f);
+    subscriptions();persist();
+  };
+  $('notify').onclick=async()=>{
+    const current=finderState.owner;
+    if(!finderState.state.notify){
+      try{
+        if(!window.Notification||await Notification.requestPermission()!=='granted')throw Error();
+        if(current!==finderState.owner)return;
+        finderState.state.notify=true;
+      }catch{alert('Системные уведомления недоступны. Новинки останутся в разделе подписок.');return}
+    }else finderState.state.notify=false;
+    subscriptions();persist();
+  };
+  $('read-all').onclick=()=>{finderState.state.inbox=[];subscriptions();persist()};
+  $('interval-find').onchange=()=>{schedule();persist()};
+  $('erase-catalog').onclick=()=>{
+    if(finderState.running||loading()||!confirm('Удалить объявления, журнал, историю цен, избранное, подписки и настройки поиска этого аккаунта? Ручные исправления сохранятся.'))return;
+    finderState.state={...blank(),city:activeCity()};saved.clear();seen.clear();finderState.seenDirty=true;finderState.rows=[];finderState.pending=null;clearInterval(finderState.ticker);
+    for(const url of media.values())URL.revokeObjectURL(url);
+    media.clear();photoRequests.clear();$('detail-content').replaceChildren();
+    $('depth').value='300';$('interval-find').value='15';$('finder-folder').value='';$('finder-name').value='';
+    for(const c of $('choices').querySelectorAll('input'))c.checked=false;
+    reset();filterGroups();subscriptions();persist(true);schedule();showReport();$('changes-list').replaceChildren();
+    $('info').textContent='Локальная база очищена.';
+  };
 }

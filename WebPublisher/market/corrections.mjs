@@ -118,13 +118,13 @@ export function initCorrections(){
   $('changes-clear').onclick=()=>{
     if(!confirm('Удалить историю действий? Исправления в карточках останутся.'))return;
     finderState.state.corrections=[];finderState.state.noLegacy=true;persist();showLog();
-};
-$('changes-export').onclick=()=>{
-  const data=finderState.state.corrections.map(({id,at,...rest})=>({...rest,date:at?new Date(at).toISOString():null}));
-  downloadLog(JSON.stringify(data,null,2),'finder-corrections.json');
-};
-$('fix').onclose=()=>{finderState.editing=null;$('fix-name').textContent=''};
-$('save-fix').onclick=()=>saveFix(false);
-$('undo-fix').onclick=()=>saveFix(true);
-$('cancel-fix').onclick=()=>$('fix').close();
+  };
+  $('changes-export').onclick=()=>{
+    const data=finderState.state.corrections.map(({id,at,...rest})=>({...rest,date:at?new Date(at).toISOString():null}));
+    downloadLog(JSON.stringify(data,null,2),'finder-corrections.json');
+  };
+  $('fix').onclose=()=>{finderState.editing=null;$('fix-name').textContent=''};
+  $('save-fix').onclick=()=>saveFix(false);
+  $('undo-fix').onclick=()=>saveFix(true);
+  $('cancel-fix').onclick=()=>$('fix').close();
 }
