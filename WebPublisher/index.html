@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.16</title>
+  <title>TG Market Assistant 1.16.1</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
@@ -99,7 +99,7 @@
 <div class="row spread"><h2 id="log-file-title">Проверка выгрузки</h2><button id="log-back">Назад</button></div>
 <label class="price-none"><input type="checkbox" id="log-text"> Добавить тексты объявлений</label>
 <p class="hint">В файл войдут записи по выбранным фильтрам. Ссылки и часть контактов скрываются автоматически. Проверьте, что в тексте не осталось личных данных.</p>
-<pre id="log-json"></pre><button class="primary" id="log-download">Скачать JSON</button>
+<p id="log-coverage" role="status"></p><pre id="log-json"></pre><button class="primary" id="log-download">Скачать JSON</button>
 </dialog>
 <dialog id="changes"><form method="dialog" class="row spread"><h2>Журнал категорий</h2><button>Закрыть</button></form>
 <p class="hint">Последние 300 действий в этом браузере. Старые исправления появляются при загрузке соответствующих карточек. Открытие формы не меняет данные.</p>

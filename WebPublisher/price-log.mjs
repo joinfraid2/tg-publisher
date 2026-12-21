@@ -25,8 +25,32 @@ function mask(text){
 }
 
 export function priceExport(entries,includeText){
-  return entries.map(({at,city,category,deal,undo,automatic,before,after,detectedVnd,alternativesVnd,resultVnd,text})=>({
+  return entries.map(({at,city,category,deal,undo,automatic,before,after,detectedVnd,alternativesVnd,resultVnd,text,recovered})=>({
     date:at?new Date(at).toISOString():null,city,category,deal,undo,automatic,before,after,
-    detectedVnd,alternativesVnd,resultVnd,...(includeText&&text?{text:mask(text)}:{})
+    detectedVnd,alternativesVnd,resultVnd,recovered,...(includeText&&text?{text:mask(text)}:{})
   }));
+}
+
+// Older versions stored the account-scoped listing key but no text snapshot.
+// Require the text-specific manual override as well, since merged keys can
+// survive a seller edit. Never infer the original city from the current tab.
+export function recoverPriceTexts(entries,rows,amount){
+  const old=entries.filter(e=>e.id&&!e.text&&!e.undo);
+  if(!old.length)return 0;
+  const candidates=new Map();
+  for(const row of rows){
+    if(row.manualPrice===undefined||!row.priceKey||!row.line)continue;
+    if(!candidates.has(row.id))candidates.set(row.id,[]);
+    candidates.get(row.id).push(row);
+  }
+  let count=0;
+  for(const e of old){
+    const matches=candidates.get(e.id)?.filter(r=>r.title===e.title&&amount(r)===e.after);
+    if(matches?.length!==1)continue;
+    const r=matches[0];
+    Object.assign(e,{text:r.line,category:r.cat,deal:r.deal,priceKey:r.priceKey,
+      resultVnd:r.manualPrice,recovered:true});
+    count++;
+  }
+  return count;
 }

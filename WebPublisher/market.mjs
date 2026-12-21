@@ -1,5 +1,6 @@
+import {downloadPhoto} from './photo.mjs';
 import {enableSwipe} from './swipe.mjs';
-import {migratePrices,recordPrice,priceExport} from './price-log.mjs';
+import {migratePrices,recordPrice,priceExport,recoverPriceTexts} from './price-log.mjs';
 import {cities,defaultCity,fillCities,linkGroups} from './directory.mjs';
 import {recognize} from './recognize.mjs';
 import {saleMark,similar,bySeller,authorKnown,estimate} from './insights.mjs';
@@ -82,7 +83,7 @@ export function createMarket(client,busy){
   function showPrices(){
     const list=$('log-list'),entries=selectedPrices();
     list.replaceChildren();
-    $('log-count').textContent='Записей · '+entries.length+' из '+(state.priceLog?.length||0);
+    $('log-count').textContent='Записей · '+entries.length+' из '+(state.priceLog?.length||0)+' · С текстом '+entries.filter(e=>e.text).length;
     $('log-clear').disabled=!state.priceLog?.length;
     $('log-preview').disabled=!entries.length;
     if(!entries.length)list.append(node('p',state.priceLog?.length?'Измените фильтры.':'Нажмите «Неверная цена?» в карточке и сохраните исправление.'));
@@ -93,7 +94,7 @@ export function createMarket(client,busy){
         node('p',(e.undo?'Отмена':'Исправление')+' · '+e.before+' → '+e.after));
       if(e.text){
         const source=node('details');
-        source.append(node('summary','Исходный текст'),node('pre',e.text));row.append(source);
+        source.append(node('summary',e.recovered?'Текст из локальной базы':'Исходный текст'),node('pre',e.text));row.append(source);
       }else row.append(node('small','Старая запись без исходного текста'));
       const current=rows.find(r=>e.priceKey?r.priceKey===e.priceKey:r.id===e.id);
       if(current)row.append(button('Открыть объявление',()=>{log.close();detail(current)}));
@@ -102,6 +103,7 @@ export function createMarket(client,busy){
   }
   $('price-log-open').onclick=()=>{
     $('log-city').value=$('log-cat').value='';
+    if(recoverPriceTexts(state.priceLog||[],rows,amount))persist();
     showPrices();log.showModal();log.scrollTop=0;
   };
   $('log-city').onchange=$('log-cat').onchange=showPrices;
@@ -112,7 +114,12 @@ export function createMarket(client,busy){
     state.priceLog=[];persist();showPrices();
   };
   function updatePreview(){
-    $('log-json').textContent=JSON.stringify(priceExport(selectedPrices(),$('log-text').checked),null,2);
+    const entries=selectedPrices();
+    const n=entries.filter(e=>e.text).length;
+    $('log-text').disabled=!n;
+    $('log-coverage').textContent=n?'Доступно текстов · '+n+' из '+entries.length:
+      'Текстов нет. Для старых записей загрузите соответствующие группы и заново откройте журнал.';
+    $('log-json').textContent=JSON.stringify(priceExport(entries,$('log-text').checked),null,2);
   }
   $('log-preview').onclick=()=>{$('log-text').checked=false;updatePreview();preview.showModal()};
   $('log-text').onchange=updatePreview;
@@ -734,12 +741,23 @@ export function createMarket(client,busy){
   function picture(item,index=0,large=false){
     const mid=item.photos?.[index],box=node('div',null,'cover');
     if(!mid){box.classList.add('no-photo');box.textContent='Нет фото';return box}
-    const gen=version,key=item.gid+':'+mid+(large?':large':'');
-    box.textContent='Загрузка…';
+    const gen=version,base=item.gid+':'+mid,key=large?base+':large':base;
+    const active=()=>gen===version&&box.isConnected;
+    function display(url){
+      const img=node('img');img.alt=item.split?'Общий альбом':item.title;
+      img.src=url;box.replaceChildren(img);
+    }
+    if(media.has(key)){display(media.get(key));return box}
+    if(large&&media.has(base))display(media.get(base));
+    else box.textContent='Загрузка…';
     const job=(large?detailChain:chain).then(async()=>{
-      if(gen!==version||!box.isConnected)return;
+      if(!active())return;
       if(!media.has(key)){
-        if(Date.now()<until){box.textContent='Пауза Telegram';return}
+        if(Date.now()<until){
+          if(media.has(base))display(media.get(base));
+          else if(!box.querySelector('img'))box.textContent='Пауза Telegram';
+          return;
+        }
         const g=groups.find(g=>g.id===item.gid);
         if(!g)throw Error();
         let album=photoRequests.get(item.pid);
@@ -750,18 +768,23 @@ export function createMarket(client,busy){
           photoRequests.set(item.pid,album);
         }
         const photo=album.find(m=>m?.id===mid);
-        if(!photo?.photo||photo.noforwards)throw Error();
-        const sizes=(photo.photo.sizes||[]).filter(s=>s.w>0).sort((a,b)=>a.w-b.w);
-        const thumb=sizes.find(s=>s.w>=(large?1024:320))??sizes.at(-1);
-        const data=await client().downloadMedia(photo,{thumb});
-        if(gen!==version)return;
-        if(!data?.length)throw Error();
-        if(media.has(key))URL.revokeObjectURL(media.get(key));
-        if(media.size>=200){const oldest=media.keys().next().value;URL.revokeObjectURL(media.get(oldest));media.delete(oldest)}
-        media.set(key,URL.createObjectURL(new Blob([data],{type:'image/jpeg'})));
+        const result=await downloadPhoto(client(),photo,large,active,()=>media.has(base));
+        if(!active())return;
+        if(result){
+          const target=result.preview?base:key;
+          if(!media.has(target)){
+            if(media.size>=200){const oldest=media.keys().next().value;URL.revokeObjectURL(media.get(oldest));media.delete(oldest)}
+            media.set(target,URL.createObjectURL(new Blob([result.data],{type:'image/jpeg'})));
+          }
+        }
       }
-      const img=node('img');img.alt=item.split?'Общий альбом':item.title;img.src=media.get(key);box.replaceChildren(img);
-    }).catch(e=>{if(gen===version&&e.seconds)until=Date.now()+e.seconds*1000;box.textContent='Фото недоступно'});
+      display(media.get(key)||media.get(base));
+    }).catch(e=>{
+      if(gen===version&&e?.seconds)until=Math.max(until,Date.now()+e.seconds*1000);
+      if(!active())return;
+      if(media.has(base))display(media.get(base));
+      else if(!box.querySelector('img'))box.textContent='Фото недоступно';
+    });
     if(large)detailChain=job;else chain=job;
     return box;
   }
