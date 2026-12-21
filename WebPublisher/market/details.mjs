@@ -5,16 +5,18 @@ import {amount, describeItem, priceButton} from "./price-edit.mjs";
 import {authorKnown, bySeller, estimate, saleMark, similar} from "../insights.mjs";
 import {parse} from "../pricing.mjs";
 import {persist} from "./city.mjs";
-import {calculate, render} from "./cards.mjs";
+import {render, togglePick} from "./cards.mjs";
 import {recognize} from "../recognize.mjs";
 import {picture, readItem} from "./photos.mjs";
 import {enableSwipe} from "../swipe.mjs";
-import {mobile} from "./layout.mjs";
+import {cleanTitle} from "../listing-format.mjs";
 import {editButton} from "./corrections.mjs";
 
 const detailTrail=[];
+// Builds the interactive parts of the details view and returns them, so the
+// view decides the order: main actions first, rare ones under "Ещё".
 function inspect(item,content,frame){
-  const tools=node('div',null,'row tools'),out=node('div',null,'photo-result'),related=node('div',null,'related');
+  const tools=node('div',null,'detail-actions'),more=node('div',null,'detail-more-list'),out=node('div',null,'photo-result'),related=node('div',null,'related');
   const inquiry=node('div',null,'availability');
   inquiry.setAttribute('role','status');
   inquiry.append(node('strong',item.closed?'Пометка автора · '+item.closed:'Наличие не подтверждено'));
@@ -77,7 +79,7 @@ function inspect(item,content,frame){
       inquiry.textContent='Проверка не удалась. Статус неизвестен.';
     }finally{check.disabled=false}
   });
-  tools.append(check);
+  more.append(check);
   if(item.photos?.length){
     const b=button('Распознать фото',async()=>{
       const img=content.querySelector('.cover img');
@@ -90,13 +92,12 @@ function inspect(item,content,frame){
       }catch{out.textContent='Распознавание сейчас недоступно.'}
       finally{b.disabled=false}
     });
-    tools.append(b);
-    const note=node('small','Распознавание идёт на устройстве. При первом запуске загрузится модель (около 7 МБ).');
-    tools.append(note);
+    more.append(b);
   }
   const valuation=estimate(item,candidates);
+  let panel=null;
   if(!item.closed&&item.deal==='Продажа'&&item.cost&&['Мототранспорт','Электроника'].includes(item.cat)){
-    const panel=node('div',null,'market-estimate');
+    panel=node('div',null,'market-estimate');
     if(valuation?.median&&!valuation.wide){
       const {delta,n,peers,median}=valuation;
       panel.append(node('strong','Медиана предложений · '+money(median)),
@@ -105,10 +106,8 @@ function inspect(item,content,frame){
         button('Сравнить предложения · '+n,()=>show('В расчёте',peers)));
     }else panel.textContent=valuation?.wide?'Цены слишком сильно отличаются для оценки.':
       valuation?'Для оценки нужно 5 других продавцов с похожей моделью. Найдено '+valuation.n+'.':'Для оценки недостаточно данных о модели и характеристиках.';
-    content.append(panel);
   }
-  content.append(tools,out,inquiry,related);
-  if(frame.list)show(frame.title,frame.list);
+  return {tools,more,out,inquiry,related,panel,show};
 }
 let refreshAfterDetail=false;
 
@@ -147,11 +146,34 @@ export function detail(item,frame={photo:0}){
   if(!$('details').open)detailTrail.length=0;
   $('back-detail').hidden=!detailTrail.length;
   if(!frame.list&&!frame.restoring)readItem(item);
+  $('detail-title').textContent=cleanTitle(item.title);
   const content=$('detail-content');
-  content.replaceChildren(currencyHint(node('h2',amount(item)),[item]),node('p',describeItem(item)),albumView(item,frame,content));
-  if(item.deal!=='Бесплатно')content.insertBefore(priceButton(item),content.querySelector('p'));
-  const description=node('p',item.text,'seller-text'),source=node('small',item.source,'seller-source');
-  if(mobile.matches)content.append(description,source);
+  content.replaceChildren();
+  if(item.photos?.length)content.append(albumView(item,frame,content));
+  // Price, what it is and where.
+  const head=node('section',null,'detail-head');
+  head.append(currencyHint(node('h2',amount(item),'detail-price'),[item]));
+  head.append(node('p',[describeItem(item),item.area!=='Район не указан'?item.area:'',new Date(item.date).toLocaleDateString('ru-RU',{day:'numeric',month:'long'})].filter(Boolean).join(' · '),'detail-meta'));
+  const extra=[item.deposit?'Депозит · '+money(item.deposit):'',item.fee?'Плата за переуступку · '+money(item.fee):''].filter(Boolean);
+  if(extra.length)head.append(node('p',extra.join(' · '),'detail-meta'));
+  if(item.hint?.usd)head.append(node('p','Цена указана в долларах: '+item.hint.raw+'. Сумма в донгах приблизительная, по справочному курсу ЦБ РФ. Она не участвует в фильтре цены и статистике.','detail-note'));
+  else if(item.hint)head.append(node('p','Разрядность цены неясна. Это предположение. Уточните цену у продавца. Оценка не участвует в фильтре цены и статистике.','detail-note'));
+  if(item.prices?.length>1)head.append(node('p','В посте несколько сумм. Проверьте их в тексте. В медиану они не включены.','detail-note'));
+  if(item.history?.length>1&&!item.edited&&item.manualPrice===undefined)head.append(node('p','История цен\n'+item.history.map(h=>new Date(h.date).toLocaleDateString('ru-RU')+' · '+money(h.cost)).join('\n'),'detail-history'));
+  content.append(head);
+  // The seller's own words.
+  const seller=node('section',null,'detail-text');
+  if(item.split)seller.append(node('p',item.line,'detail-note'),node('p','Фото относятся ко всему посту. Продавец перечислил несколько товаров.','detail-note'));
+  seller.append(node('p',item.text,'seller-text'),node('small',item.source,'seller-source'));
+  content.append(seller);
+  const parts=inspect(item,content,frame);
+  if(item.link){
+    const a=node('a','Открыть в Telegram ↗','button primary');a.href=item.link;a.target='_blank';a.rel='noopener noreferrer';
+    parts.tools.prepend(a);
+  }
+  content.append(parts.tools);
+  if(parts.panel)content.append(parts.panel);
+  content.append(parts.inquiry,parts.related);
   const siblings=(finderState.pending||finderState.rows).filter(r=>r.pid===item.pid);
   if(siblings.length>1){
     const positions=node('section',null,'post-positions');
@@ -164,24 +186,20 @@ export function detail(item,frame={photo:0}){
       positions.append(b);
       if(finderState.visible.includes(r)&&r.cost&&r.deal==='Продажа'&&!r.closed){
         const label=node('label'),check=node('input');check.type='checkbox';check.checked=picked.has(r.key);
-        check.onchange=()=>{check.checked?picked.add(r.key):picked.delete(r.key);calculate();$('valuation').open=!!picked.size};
+        check.onchange=()=>togglePick(r,check.checked);
         label.append(check,' Сравнить');positions.append(label);
       }
     }
     content.append(positions);
   }
-  inspect(item,content,frame);
-  if(item.hint?.usd)content.append(node('p','Цена указана в долларах: '+item.hint.raw+'. Сумма в донгах приблизительная, по справочному курсу ЦБ РФ. Она не участвует в фильтре цены и статистике.'));
-  else if(item.hint)content.append(node('p','Разрядность цены неясна. Это предположение. Уточните цену у продавца. Оценка не участвует в фильтре цены и статистике.'));
-  if(item.prices?.length>1)content.append(node('p','В посте несколько сумм. Проверьте их в тексте. В медиану они не включены.'));
-  if(item.split)content.append(node('p',item.line));
-  if(item.split)content.append(node('p','Фото относятся ко всему посту. Продавец перечислил несколько товаров.'));
-  if(item.history?.length>1&&!item.edited&&item.manualPrice===undefined)content.append(node('p','История цен\n'+item.history.map(h=>new Date(h.date).toLocaleDateString('ru-RU')+' · '+money(h.cost)).join('\n')));
-  if(item.deposit)content.append(node('p','Депозит · '+money(item.deposit)));
-  if(item.fee)content.append(node('p','Плата за переуступку · '+money(item.fee)));
-  content.append(editButton(item));
-  if(!mobile.matches)content.append(description,source);
-  if(item.link){const a=node('a','Открыть в Telegram ↗');a.href=item.link;a.target='_blank';a.rel='noopener noreferrer';content.append(a)}
+  // Rare actions: check the source, recognise the photo, correct price or category.
+  const more=node('details',null,'detail-more'),summary=node('summary','Ещё действия');
+  if(item.deal!=='Бесплатно')parts.more.append(priceButton(item));
+  parts.more.append(editButton(item));
+  more.append(summary,parts.more);
+  if(item.photos?.length)more.append(node('small','Распознавание фото идёт на устройстве. При первом запуске загрузится модель, около 7 МБ.','hint'));
+  content.append(more,parts.out);
+  if(frame.list)parts.show(frame.title,frame.list);
   if(!$('details').open)$('details').showModal();
   if(frame.list){
     const list=content.querySelector('.related');
@@ -204,24 +222,24 @@ export function initDetails(){
     detailTrail.length=0;
     if(refreshAfterDetail||$('hide-read').checked)render();
     refreshAfterDetail=false;
-});
-$('back-detail').onclick=()=>{
-  const previous=detailTrail.pop();
-  if(previous)detail(previous.item,previous);
-};
-$('details').addEventListener('keydown',e=>{
-  if(e.defaultPrevented||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||
-    e.target.closest('input,textarea,select,[contenteditable]'))return;
-  const side=e.key==='ArrowLeft'?'.ad-prev':e.key==='ArrowRight'?'.ad-next':null;
-  const arrow=side&&$('detail-content').querySelector(side);
-  if(arrow){e.preventDefault();arrow.click()}
-});
-detailsDialog.addEventListener('pointerdown', event => {
-  startedOutside = event.button === 0 && onBackdrop(event);
-});
-detailsDialog.addEventListener('click', event => {
-  if (startedOutside && onBackdrop(event)) detailsDialog.close();
-  startedOutside = false;
-});
-$('close-detail').onclick=()=>$('details').close();
+  });
+  $('back-detail').onclick=()=>{
+    const previous=detailTrail.pop();
+    if(previous)detail(previous.item,previous);
+  };
+  $('details').addEventListener('keydown',e=>{
+    if(e.defaultPrevented||e.altKey||e.metaKey||e.ctrlKey||e.shiftKey||
+      e.target.closest('input,textarea,select,[contenteditable]'))return;
+    const side=e.key==='ArrowLeft'?'.ad-prev':e.key==='ArrowRight'?'.ad-next':null;
+    const arrow=side&&$('detail-content').querySelector(side);
+    if(arrow){e.preventDefault();arrow.click()}
+  });
+  detailsDialog.addEventListener('pointerdown', event => {
+    startedOutside = event.button === 0 && onBackdrop(event);
+  });
+  detailsDialog.addEventListener('click', event => {
+    if (startedOutside && onBackdrop(event)) detailsDialog.close();
+    startedOutside = false;
+  });
+  $('close-detail').onclick=()=>$('details').close();
 }

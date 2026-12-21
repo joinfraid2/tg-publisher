@@ -52,17 +52,17 @@ export function initPriceLog(){
     $('log-city').value=$('log-cat').value='';
     if(recoverPriceTexts(finderState.state.priceLog||[],finderState.rows,amount))persist();
     showPrices();log.showModal();log.scrollTop=0;
-};
-$('log-city').onchange=$('log-cat').onchange=showPrices;
-$('price-log-close').onclick=()=>log.close();
-log.onclose=()=>$('log-list').replaceChildren();
-$('log-clear').onclick=()=>{
-  if(!confirm('Удалить журнал цен по всем городам? Исправленные цены в карточках останутся.'))return;
-  finderState.state.priceLog=[];persist();showPrices();
-};
-$('log-preview').onclick=()=>{$('log-text').checked=false;updatePreview();preview.showModal()};
-$('log-text').onchange=updatePreview;
-$('log-download').onclick=()=>downloadLog($('log-json').textContent,'finder-prices.json');
-$('log-back').onclick=()=>preview.close();
-preview.onclose=()=>{$('log-json').textContent='';$('log-text').checked=false};
+  };
+  $('log-city').onchange=$('log-cat').onchange=showPrices;
+  $('price-log-close').onclick=()=>log.close();
+  log.onclose=()=>$('log-list').replaceChildren();
+  $('log-clear').onclick=()=>{
+    if(!confirm('Удалить журнал цен по всем городам? Исправленные цены в карточках останутся.'))return;
+    finderState.state.priceLog=[];persist();showPrices();
+  };
+  $('log-preview').onclick=()=>{$('log-text').checked=false;updatePreview();preview.showModal()};
+  $('log-text').onchange=updatePreview;
+  $('log-download').onclick=()=>downloadLog($('log-json').textContent,'finder-prices.json');
+  $('log-back').onclick=()=>preview.close();
+  preview.onclose=()=>{$('log-json').textContent='';$('log-text').checked=false};
 }

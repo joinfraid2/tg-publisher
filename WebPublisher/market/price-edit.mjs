@@ -77,15 +77,15 @@ export function initPriceEdit(){
     priceInput.disabled=$('price-none').checked;
     $('price-error').textContent='';
     if(!priceInput.disabled)priceInput.focus();
-};
-priceInput.oninput=()=>{
-  $('price-error').textContent='';
-  const digits=priceInput.value.replace(/\s/g,'');
-  if(/^\d{1,13}$/.test(digits)&&priceInput.selectionStart===priceInput.value.length)
-    priceInput.value=Number(digits).toLocaleString('ru-RU');
-};
-$('price-cancel').onclick=()=>priceDialog.close();
-priceDialog.onclose=()=>{priceItem=null;priceInput.value='';$('price-name').textContent=''};
-$('price-form').onsubmit=e=>{e.preventDefault();savePrice(false)};
-$('price-undo').onclick=()=>savePrice(true);
+  };
+  priceInput.oninput=()=>{
+    $('price-error').textContent='';
+    const digits=priceInput.value.replace(/\s/g,'');
+    if(/^\d{1,13}$/.test(digits)&&priceInput.selectionStart===priceInput.value.length)
+      priceInput.value=Number(digits).toLocaleString('ru-RU');
+  };
+  $('price-cancel').onclick=()=>priceDialog.close();
+  priceDialog.onclose=()=>{priceItem=null;priceInput.value='';$('price-name').textContent=''};
+  $('price-form').onsubmit=e=>{e.preventDefault();savePrice(false)};
+  $('price-undo').onclick=()=>savePrice(true);
 }

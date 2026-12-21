@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' wss://*.web.telegram.org; worker-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.20</title>
+  <title>TG Market Assistant 1.21</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
@@ -49,6 +49,17 @@
     </dialog>
     <dialog id="guide" aria-labelledby="guide-title">
 <div class="row spread"><b id="step"></b><button id="skip">Закрыть</button></div>
+<section id="welcome" class="welcome" hidden aria-labelledby="welcome-title">
+  <img src="./icon.svg" alt="" width="64" height="64">
+  <h2 id="welcome-title">TG Market Assistant</h2>
+  <p class="welcome-lead">Барахолки Telegram в одном окне</p>
+  <ul class="welcome-list">
+    <li><span class="welcome-icon" data-icon="search"></span><div><b>Один поиск по всем группам</b><span>Объявления из ваших барахолок в Нячанге и других городах Вьетнама собираются в одну ленту с фильтрами.</span></div></li>
+    <li><span class="welcome-icon" data-icon="tag"></span><div><b>Понятные цены</b><span>Цены в донгах распознаются сами, с переводом в рубли и доллары, историей и медианой похожих предложений.</span></div></li>
+    <li><span class="welcome-icon" data-icon="send"></span><div><b>Публикация в несколько групп</b><span>Одно объявление с фото уходит в выбранные группы. Перед отправкой вы видите всё, что уйдёт.</span></div></li>
+    <li><span class="welcome-icon" data-icon="lock"></span><div><b>Напрямую с Telegram</b><span>Приложение работает в вашем браузере. Своего сервера для ваших данных у него нет.</span></div></li>
+  </ul>
+</section>
 <div class="guide-grid">
 <div aria-live="polite"><h2 id="guide-title"></h2><p id="guide-body"></p><a id="guide-link" href="https://my.telegram.org/" target="_blank" rel="noopener noreferrer" hidden>Открыть my.telegram.org ↗</a></div>
 <div id="diagram" aria-hidden="true"></div>
@@ -74,9 +85,10 @@
 <button id="dir-find">Каталог групп</button></div>
 <div class="searchbar"><label data-icon="search"><input id="term" type="search" aria-label="Поиск" placeholder="Что вы ищете?"></label>
 <button id="search-now" class="primary">Найти</button><button id="refine" data-icon="tune" aria-controls="refinements" aria-expanded="false">Фильтры</button></div>
-<div class="quick-refresh">
-  <button id="quick-groups" data-icon="refresh" title="Загрузить список групп и папок из Telegram">Обновить группы</button>
-  <button id="quick-ads" class="primary" title="Проверить новые сообщения в выбранных группах">Обновить объявления</button>
+<div class="sync-line">
+  <span id="sync-status" aria-live="polite">Ещё не обновлялось</span>
+  <button id="quick-ads" class="link-button" data-icon="refresh" title="Проверить новые сообщения в выбранных группах">Обновить объявления</button>
+  <button id="quick-groups" class="link-button" title="Загрузить список групп и папок из Telegram">Обновить группы</button>
 </div>
 <p class="hint" id="favorites-tip" hidden>Избранное из выбранных групп за 30 дней. Чтобы вернуться к поиску, снова нажмите «Избранное».</p>
 <details id="sources" hidden><summary>Мои группы · <span id="source-city">Нячанг</span></summary><p class="hint">Для каждого города сохраняется свой выбор. В личных группах проверьте город вручную.</p><div class="source-fields">
@@ -117,9 +129,9 @@
 <label id="deal-label">Тип<select id="deal"><option>Продажа</option><option>Бесплатно</option><option>Аренда</option><option>Переуступка</option><option>Спрос</option></select></label>
 <label id="engine-label" hidden>Объём двигателя<select id="engine"><option value="">Все объёмы</option><option value="small">До 50 см³ включительно</option><option value="large">Свыше 50 см³</option><option value="unknown">Объём не определён</option></select></label>
 <label id="sub-label" hidden>Объект<select id="subtype"><option value="">Все объекты</option></select></label>
-<label>Цена от<input id="low" inputmode="decimal" autocomplete="off" placeholder="Например 5 млн" aria-describedby="budget-hint"></label>
-<label>Цена до<input id="high" inputmode="decimal" autocomplete="off" placeholder="Без лимита" aria-describedby="budget-hint"></label>
-<small id="budget-hint" class="hint">Можно писать «5 млн», «500k» или «5 000 000». Число до 1000 считается в миллионах донгов.</small>
+<fieldset class="budget"><legend>Цена, ₫</legend>
+<div class="budget-row"><input id="low" inputmode="decimal" autocomplete="off" placeholder="от, напр. 5 млн" aria-label="Цена от" aria-describedby="budget-hint"><span aria-hidden="true">—</span><input id="high" inputmode="decimal" autocomplete="off" placeholder="до" aria-label="Цена до" aria-describedby="budget-hint"></div>
+<small id="budget-hint">«5 млн», «500k» или «5 000 000». Число до 1000 — в миллионах.</small></fieldset>
 <label>За период<select id="period"><option value="30">30 дней</option><option value="7">7 дней</option><option value="1">Сутки</option></select></label>
 </div>
 <div class="row spread toolbar"><label><input id="include-closed" type="checkbox"> Показать снятые и проданные</label><label><input id="hide-read" type="checkbox"> Скрыть просмотренные</label><label><input id="pics" type="checkbox"> С фото</label><button id="reset-market">Сбросить</button></div></div>
@@ -135,16 +147,15 @@
 <button id="erase-catalog">Удалить локальную базу и настройки поиска</button>
 </details>
 <p id="cache-note" role="status"></p>
-<details id="valuation"><summary>Сравнение и оценка цены</summary><section class="analysis">
-<div><small id="basis"></small><strong id="median"></strong><span id="range"></span></div>
-<div><small id="tip"></small><div class="row"><button id="uncheck">Снять отметки</button><button class="primary" id="transfer">В черновик →</button></div></div>
-</section>
-
-</details>
-<div class="results-bar"><h1 id="heading">Объявления</h1><span id="count"></span>
+<div id="active-filters" class="chips" aria-label="Активные фильтры" hidden></div>
+<div class="results-bar"><h1 id="heading">Объявления</h1><span id="count"></span><button id="median-hint" class="median-hint" type="button" hidden></button>
 <select id="sort" aria-label="Сортировка"><option>Сначала новые</option><option>Сначала дешевле</option><option>Сначала дороже</option></select>
 <div class="switch"><button id="grid" aria-label="Плитка" data-icon="grid" aria-pressed="true"></button><button id="list" aria-label="Список" data-icon="list" aria-pressed="false"></button></div></div>
-<div id="tiles"></div><button id="more" type="button" hidden>Показать ещё</button></div>
+<div id="tiles"></div><button id="more" type="button" hidden>Показать ещё</button>
+<section id="compare-bar" class="compare-bar" hidden aria-label="Сравнение цен">
+<div class="compare-figures"><small id="basis"></small><strong id="median"></strong><span id="range"></span><small id="tip"></small></div>
+<div class="compare-actions"><button id="uncheck">Снять отметки</button><button class="primary" id="transfer">В черновик →</button></div>
+</section></div>
 </section>
 <dialog id="price-dialog" aria-labelledby="price-title">
 <form id="price-form">
@@ -163,7 +174,7 @@
 <label>Тип сделки<select id="fix-deal"></select></label>
 <p>Исправление сохранится только в этом браузере для вашего аккаунта. Исходный пост в Telegram не изменится.</p>
 <div class="row"><button id="save-fix" class="primary">Сохранить</button><button id="undo-fix">Вернуть автоопределение</button><button id="cancel-fix">Отмена</button></div></dialog>
-<dialog id="details"><div class="detail-nav"><button id="back-detail" hidden>← Назад</button><strong class="mobile-caption">Объявление</strong><button id="close-detail">Закрыть</button></div><div id="detail-content"></div></dialog>
+<dialog id="details"><div class="detail-nav"><button id="back-detail" hidden>← Назад</button><strong class="detail-title" id="detail-title">Объявление</strong><button id="close-detail">Закрыть</button></div><div id="detail-content"></div></dialog>
 <section id="account" hidden class="card" aria-labelledby="account-title">
       <h1 id="account-title">Вход в Telegram</h1>
       <p>Один аккаунт для поиска и публикации. Группы выбираются отдельно.</p>

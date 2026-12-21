@@ -22,6 +22,9 @@ const paths={
   pin:'M12 22S4 14 4 9a8 8 0 1 1 16 0q0 5-8 13M15 9a3 3 0 1 0-6 0 3 3 0 1 0 6 0',
   grid:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   list:'M3 6h1m4 0h13M3 12h1m4 0h13M3 18h1m4 0h13',
+  tag:'M3 12V3h9l9 9-9 9zM7.5 7.5h.01',
+  send:'M3 11 21 3l-8 18-2-8z',
+  lock:'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4',
   Жильё:'M2 11 12 2l10 9m-18-2v12h6v-7h4v7h6V9',
   Мототранспорт:'M8 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0m14 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0M5 17l4-7h7l-5 7H5m14 0L15 5h-3M5 9h4',
   Электроника:'M4 5h16v12H4zM2 20h20',
@@ -76,29 +79,29 @@ export function initLayout(){
     b.value=opt.value;
     b.onclick=()=>{$('kind').value=b.value;$('kind').dispatchEvent(new Event('input'));window.scrollTo(0,0)};
     $('categories').append(b);
-}
-for(const el of document.querySelectorAll('[data-icon]')){
-  const svg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
-  const icon=svg('svg'),path=svg('path');
-  icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
-  path.setAttribute('d',paths[el.dataset.icon]||paths.grid);icon.append(path);el.prepend(icon);
-}
-for(const mode of ['grid','list'])$(mode).onclick=()=>{
-  $('tiles').classList.toggle('list',mode==='list');
-  for(const key of ['grid','list'])$(key).setAttribute('aria-pressed',String(key===mode));
-};
-fields.before(home);
-sheet.oncancel=event=>{event.preventDefault();closeFilters()};
-sheet.onclick=event=>{if(event.target===sheet&&event.clientY<sheet.getBoundingClientRect().top)closeFilters()};
-$('filters-close').onclick=closeFilters;
-$('filters-show').onclick=()=>{closeFilters();$('heading').scrollIntoView({block:'start'})};
-mobile.addEventListener('change',closeFilters);
-$('refine').onclick=()=>refine($('refinements').hidden);
-$('mygroups').onclick=()=>{if(mobile.matches)$('monitor').open=false;$('sources').open=!$('sources').open;window.scrollTo(0,0)};
-$('alerts').onclick=()=>{if(mobile.matches)$('sources').open=false;$('monitor').open=!$('monitor').open;if($('monitor').open)$('monitor').scrollIntoView({block:'center'})};
-$('browse').onclick=()=>view('browse');
-$('stars').onclick=()=>view($('likes').checked?'browse':'stars');
-$('recent').onclick=()=>view('recent');
-$('search-now').onclick=()=>{view('browse');$('heading').scrollIntoView({block:'nearest'})};
-$('term').onkeydown=e=>{if(e.key==='Enter')$('search-now').click()};
+  }
+  for(const el of document.querySelectorAll('[data-icon]')){
+    const svg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
+    const icon=svg('svg'),path=svg('path');
+    icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
+    path.setAttribute('d',paths[el.dataset.icon]||paths.grid);icon.append(path);el.prepend(icon);
+  }
+  for(const mode of ['grid','list'])$(mode).onclick=()=>{
+    $('tiles').classList.toggle('list',mode==='list');
+    for(const key of ['grid','list'])$(key).setAttribute('aria-pressed',String(key===mode));
+  };
+  fields.before(home);
+  sheet.oncancel=event=>{event.preventDefault();closeFilters()};
+  sheet.onclick=event=>{if(event.target===sheet&&event.clientY<sheet.getBoundingClientRect().top)closeFilters()};
+  $('filters-close').onclick=closeFilters;
+  $('filters-show').onclick=()=>{closeFilters();$('heading').scrollIntoView({block:'start'})};
+  mobile.addEventListener('change',closeFilters);
+  $('refine').onclick=()=>refine($('refinements').hidden);
+  $('mygroups').onclick=()=>{if(mobile.matches)$('monitor').open=false;$('sources').open=!$('sources').open;window.scrollTo(0,0)};
+  $('alerts').onclick=()=>{if(mobile.matches)$('sources').open=false;$('monitor').open=!$('monitor').open;if($('monitor').open)$('monitor').scrollIntoView({block:'center'})};
+  $('browse').onclick=()=>view('browse');
+  $('stars').onclick=()=>view($('likes').checked?'browse':'stars');
+  $('recent').onclick=()=>view('recent');
+  $('search-now').onclick=()=>{view('browse');$('heading').scrollIntoView({block:'nearest'})};
+  $('term').onkeydown=e=>{if(e.key==='Enter')$('search-now').click()};
 }

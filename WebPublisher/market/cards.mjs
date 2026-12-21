@@ -5,36 +5,33 @@ import {reset, tab} from "./layout.mjs";
 import {button, showPending} from "./feed.mjs";
 import {filters, persist} from "./city.mjs";
 import {budget, groupedCards, match} from "../catalog.mjs";
-import {amount, describeItem, priceButton} from "./price-edit.mjs";
+import {cardPrice, cleanTitle, shortDate, shortMoney} from "../listing-format.mjs";
+import {priceButton} from "./price-edit.mjs";
 import {change, cover, mark} from "./photos.mjs";
 import {detail} from "./details.mjs";
 import {editButton} from "./corrections.mjs";
 
+// The compare bar appears once sale offers are picked. The results header
+// shows the median of the whole selection and can pick all offers at once.
+const comparable=r=>r.cost&&r.deal==='Продажа'&&!r.closed;
 export function calculate(){
   const housing=value('kind')==='Жильё';
   const selling=!housing&&value('deal')==='Продажа';
-  if(housing){
-    $('transfer').hidden=$('transfer').disabled=$('uncheck').hidden=true;
-    $('basis').textContent='Жильё';$('median').textContent='Все варианты жилья';$('range').textContent='';
-    $('tip').textContent='Аренда и переуступка показаны вместе. Для них фильтр цены учитывает плату за месяц без депозита и разовых платежей.';
-    return;
-  }
-  $('transfer').hidden=!selling;
-  if(!selling){
-    $('basis').textContent=value('deal');
-    $('median').textContent=({'Переуступка':'Бюджет по месячной аренде','Аренда':'Аренда','Спрос':'Запросы покупателей и арендаторов','Бесплатно':'Бесплатные предложения'})[value('deal')];
-    $('range').textContent='';
-    $('tip').textContent=['Переуступка','Аренда'].includes(value('deal'))?'Для жилья фильтр цены учитывает месячную аренду без депозита и разовых платежей.':'Эти объявления не влияют на медиану продаж.';
-    $('uncheck').hidden=true;$('transfer').disabled=true;return;
+  const all=stats(finderState.visible);
+  const hint=$('median-hint');
+  hint.hidden=!(selling&&all.n>=2);
+  if(!hint.hidden){
+    hint.textContent='Медиана '+shortMoney(all.median)+' · сравнить';
+    hint.title='Медиана цен продажи в выдаче: '+money(all.median)+' по '+all.n+' объявлениям. Нажмите, чтобы отметить их для сравнения.';
   }
   const selected=finderState.visible.filter(r=>picked.has(r.key));
-  const base=selected.length?selected:finderState.visible;
-  const {n,low,high,median}=stats(base);
-  $('basis').textContent=(selected.length?'Отмеченные предложения':'Текущая выдача')+' · цен продажи: '+n;
-  $('median').textContent=n?'Медиана  '+money(median):'Нет цен продажи';
+  $('compare-bar').hidden=!selling||!selected.length;
+  if($('compare-bar').hidden)return;
+  const {n,low,high,median}=stats(selected);
+  $('basis').textContent='Выбрано для сравнения: '+selected.length+(n!==selected.length?' · с ценой: '+n:'');
+  $('median').textContent=n?'Медиана '+money(median):'Нет цен продажи';
   $('range').textContent=n>1?money(low)+' — '+money(high):'';
-  $('tip').textContent=n<2?'Нужно хотя бы две цены':n<5?'Малая выборка · цены объявлений, не сделок':'Проверьте сходство модели, года и состояния';
-  $('uncheck').hidden=!picked.size;
+  $('tip').textContent=n<2?'Отметьте ещё хотя бы одно предложение.':n<5?'Малая выборка: это цены объявлений, не сделок.':'Проверьте сходство модели, года и состояния.';
   $('transfer').disabled=n<2;
   $('transfer').onclick=()=>{
     if(n<2||finderState.busy()){if(finderState.busy())alert('Дождитесь окончания публикации.');return}
@@ -45,6 +42,38 @@ export function calculate(){
     else if(!field.value.includes(price))return;
     field.dispatchEvent(new Event('input'));tab('workspace');field.focus();
   };
+}
+export function togglePick(r,on=!picked.has(r.key)){
+  if(on)picked.add(r.key);else picked.delete(r.key);
+  for(const el of $('tiles').children)if(el.dataset.item===r.id){
+    el.classList.toggle('picked',on);
+    const b=el.querySelector('.pick');if(b)b.textContent=on?'Убрать из сравнения':'Добавить к сравнению';
+  }
+  calculate();
+}
+
+// Chips for every active refinement; each one clears only its own field.
+const chipLabels={area:v=>v,engine:v=>$('engine').selectedOptions[0]?.text||v,subtype:v=>v,
+  period:v=>v==='7'?'за 7 дней':'за сутки',deal:v=>v};
+function chips(f){
+  const box=$('active-filters'),list=[];
+  const clear=(ids,extra)=>()=>{for(const id of ids){const el=$(id);if(el.type==='checkbox')el.checked=false;else if(el.tagName==='SELECT')el.selectedIndex=0;else el.value=''}extra?.();finderState.limit=20;render();persist()};
+  if(f.term?.trim())list.push(['«'+f.term.trim()+'»',clear(['term'])]);
+  if(f.kind)list.push([f.kind,clear(['kind','engine','subtype'])]);
+  if(f.kind!=='Жильё'&&f.deal&&f.deal!=='Продажа')list.push([chipLabels.deal(f.deal),clear(['deal'])]);
+  for(const k of ['area','engine','subtype'])if(f[k])list.push([chipLabels[k](f[k]),clear([k])]);
+  const low=budget(f.low),high=budget(f.high);
+  if(low>0)list.push(['от '+shortMoney(low),clear(['low'])]);
+  if(high>0)list.push(['до '+shortMoney(high),clear(['high'])]);
+  if(f.period&&f.period!=='30')list.push([chipLabels.period(f.period),clear(['period'])]);
+  if(f.pics)list.push(['С фото',clear(['pics'])]);
+  if($('include-closed').checked)list.push(['Со снятыми',clear(['include-closed'])]);
+  if($('hide-read').checked)list.push(['Без просмотренных',clear(['hide-read'])]);
+  box.replaceChildren(...list.map(([label,action])=>{
+    const b=node('button',label+' ×','chip');b.type='button';b.setAttribute('aria-label','Убрать фильтр: '+label);b.onclick=action;return b;
+  }));
+  if(list.length>1){const all=node('button','Сбросить все','chip chip-reset');all.type='button';all.onclick=()=>{reset();persist()};box.append(all)}
+  box.hidden=!list.length;
 }
 export function render(){
   showPending();
@@ -59,6 +88,7 @@ export function render(){
   $('low').setAttribute('aria-invalid',String(Number.isNaN(low)));
   $('high').setAttribute('aria-invalid',String(Number.isNaN(high)));
   const inverted=low>0&&high>0&&low>high;
+  chips(f);
   $('refine').classList.toggle('has-filter',!!(f.low||f.high||f.area||f.engine||f.subtype||f.pics||f.period!=='30'||f.deal&&f.deal!=='Продажа'||$('include-closed').checked||$('hide-read').checked));
   const favorites=finderState.rows.filter(r=>saved.has(r.key));
   $('favorites-label').textContent=favorites.length?String(groupedCards(favorites).length):'';
@@ -103,22 +133,41 @@ function appendCards(){
     heart.classList.toggle('saved',positions.some(x=>saved.has(x.key)));
     heart.setAttribute('aria-label','Избранное · '+r.title);
     heart.onclick=()=>{if(positions.some(x=>saved.has(x.key)))for(const x of positions)for(const k of x.aliases)saved.delete(k);else for(const x of positions)saved.add(x.key);persist();render()};
-    const values=[...new Set(positions.map(amount))];
-    const header=multiple?(r.text?.split('\n').find(l=>l.trim())||r.title):r.title;
-    open.append(cover(r),currencyHint(node('strong',values.slice(0,3).join(' · ')+(values.length>3?' …':'')),positions,open),node('span',header),node('small',describeItem(r),r.cat==='Мототранспорт'?'motor-info':''),node('small',r.area+' · '+new Date(r.date).toLocaleDateString('ru-RU')),node('small',r.source+(r.split?' · общее фото поста':'')));
-    if(multiple)open.append(node('small','Позиций в выдаче · '+positions.length,'post-count'));
-    if(r.manualPrice!==undefined&&!multiple)open.append(node('small','Цена исправлена','manual-note'));
-    if(!multiple&&change(r))open.append(node('small',change(r),'delta'));
-    if(!r.photos?.length)el.classList.add('text-only');
+    // Card: photo, price, title, category, place and date.
+    const prices=positions.map(cardPrice),texts=[...new Set(prices.map(p=>p.text))];
+    const price=node('strong',null,'card-price');
+    price.append(texts.slice(0,2).join(' · ')+(texts.length>2?' …':''));
+    if(!multiple&&prices[0].note)price.append(node('span',prices[0].note,'price-note'));
+    const heading=multiple?(r.text?.split('\n').find(l=>l.trim())||r.title):r.title;
+    const title=node('span',cleanTitle(heading),'card-title');title.title=heading;
+    const kind=[r.cat,r.subtype,r.cat==='Мототранспорт'&&r.cc?r.cc.toLocaleString('ru')+' см³':'',r.deal!=='Продажа'?r.deal:''].filter(Boolean).join(' · ');
+    const place=[r.area!=='Район не указан'?r.area:'',shortDate(r.date),r.source].filter(Boolean).join(' · ');
+    const body=node('div',null,'card-body');
+    body.append(currencyHint(price,positions,open),title,node('small',kind,'card-kind'),node('small',place,'card-place'));
+    const badges=node('div',null,'card-badges');
+    if(multiple)badges.append(node('span','Позиций: '+positions.length,'badge'));
+    if(r.manualPrice!==undefined&&!multiple)badges.append(node('span','Цена исправлена','badge'));
+    if(!multiple&&change(r))badges.append(node('span',change(r),'badge delta'));
+    if(r.split)badges.append(node('span','Общее фото поста','badge'));
+    if(badges.children.length)body.append(badges);
+    if(r.photos?.length)open.append(cover(r));else el.classList.add('text-only');
+    open.append(body);
     open.onclick=()=>detail(r);
-    const actions=node('details',null,'card-tools'),menu=node('summary','Действия');
-    actions.append(menu);if(multiple)actions.append(button('Посмотреть позиции',()=>detail(r)));else{if(r.deal!=='Бесплатно')actions.append(priceButton(r));actions.append(editButton(r))};el.append(open,heart,actions);
-    el.dataset.item=r.id;mark(el,r);
-    if(!multiple&&f.kind!=='Жильё'&&!r.closed&&r.cost&&r.deal==='Продажа'){
-      const label=node('label'),check=node('input');check.type='checkbox';check.checked=picked.has(r.key);
-      check.onchange=()=>{check.checked?picked.add(r.key):picked.delete(r.key);calculate();$('valuation').open=!!picked.size};
-      label.append(check,' Сравнить');actions.append(label);if(check.checked)actions.open=true;
+    // Rare actions live in a small menu next to the heart.
+    const actions=node('details',null,'card-tools'),menu=node('summary','⋯');
+    menu.setAttribute('aria-label','Действия · '+r.title);menu.title='Действия';
+    const list=node('div',null,'card-menu');
+    if(multiple)list.append(button('Посмотреть позиции',()=>detail(r)));
+    else{if(r.deal!=='Бесплатно')list.append(priceButton(r));list.append(editButton(r))}
+    if(!multiple&&f.kind!=='Жильё'&&comparable(r)){
+      const pick=button(picked.has(r.key)?'Убрать из сравнения':'Добавить к сравнению',()=>togglePick(r));
+      pick.className='pick';list.append(pick);
+      el.classList.toggle('picked',picked.has(r.key));
     }
+    list.addEventListener('click',()=>{actions.open=false});
+    actions.append(menu,list);
+    el.append(open,heart,actions);
+    el.dataset.item=r.id;mark(el,r);
     fragment.append(el);
   }
   $('tiles').append(fragment);
@@ -137,6 +186,9 @@ function loadMore(){
 
 export function initCards(){
   moreButton.onclick=loadMore;
+  $('median-hint').onclick=()=>{for(const r of finderState.visible)if(comparable(r))picked.add(r.key);render()};
+  // One open card menu at a time; a click elsewhere closes it.
+  document.addEventListener('click',e=>{for(const d of document.querySelectorAll('.card-tools[open]'))if(!d.contains(e.target))d.open=false});
   $('uncheck').onclick=()=>{picked.clear();render()};
   $('reset-market').onclick=()=>{reset();persist()};
   $('sources').addEventListener('change',()=>persist());

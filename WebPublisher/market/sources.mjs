@@ -145,10 +145,13 @@ export async function sync(full,background=false){
     if(successful)finderState.state.lastSync=Date.now();
     persist(true);
     const warning=successful!==chosen.length;
-    const note=[...new Set(audit.groups.map(e=>e.mode))].join(' / ')+' · Групп: '+successful+' из '+chosen.length+' · Проверено сообщений: '+total+' · В базе по выборке: '+(finderState.pending||finderState.rows).length+
-      (finderState.until>Date.now()?' · Пауза до '+new Date(finderState.until).toLocaleTimeString():'')+
-      (more?' · Достигнут лимит. Обновите ещё раз.':'')+(warning?' · Показаны и ранее сохранённые данные.':'');
-    if(!background||warning)$('info').textContent=note;
+    // Short summary for people; per-group details stay in the load report.
+    const note=['Объявлений: '+(finderState.pending||finderState.rows).length,
+      'групп: '+successful+(successful===chosen.length?'':' из '+chosen.length),
+      finderState.until>Date.now()?'пауза Telegram до '+new Date(finderState.until).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}):'',
+      more?'загружены не все сообщения, обновите ещё раз':'',
+      warning?'часть групп не загрузилась, показаны прежние данные':''].filter(Boolean).join(' · ');
+    if(!background||warning)$('info').textContent=warning||more?note:'';
     if(!background&&!warning)$('sources').open=false;
     progress?.finish(warning?'Загрузка с пропусками':'Объявления загружены',note,warning);
   }catch{
@@ -170,22 +173,22 @@ export function initSources(){
   $('mark-shown').onclick=()=>{
     for(const box of $('choices').querySelectorAll('input'))if(!box.parentElement.hidden)box.checked=true;
     filterGroups();
-};
-$('clear-all').onclick=()=>{
-  for(const box of $('choices').querySelectorAll('input'))box.checked=false;
-  filterGroups();
-};
-document.addEventListener('tgma-progress',refreshState);
-new MutationObserver(refreshState).observe($('reload'),{attributes:true,attributeFilter:['disabled']});
-$('quick-groups').onclick=()=>{if(!finderState.running&&!loading())finderState.refreshGroups()};
-$('quick-ads').onclick=()=>{
-  if(!checked().length||!finderState.ready){
-    $('sources').open=true;
-    $('info').textContent=finderState.ready?'Сначала выберите группы.':'Сначала обновите список групп.';
-    $('finder-folder').focus();
-    return;
-  }
-  sync(false);
-};
-$('refresh-all').onclick=()=>sync(true);
+  };
+  $('clear-all').onclick=()=>{
+    for(const box of $('choices').querySelectorAll('input'))box.checked=false;
+    filterGroups();
+  };
+  document.addEventListener('tgma-progress',refreshState);
+  new MutationObserver(refreshState).observe($('reload'),{attributes:true,attributeFilter:['disabled']});
+  $('quick-groups').onclick=()=>{if(!finderState.running&&!loading())finderState.refreshGroups()};
+  $('quick-ads').onclick=()=>{
+    if(!checked().length||!finderState.ready){
+      $('sources').open=true;
+      $('info').textContent=finderState.ready?'Сначала выберите группы.':'Сначала обновите список групп.';
+      $('finder-folder').focus();
+      return;
+    }
+    sync(false);
+  };
+  $('refresh-all').onclick=()=>sync(true);
 }
