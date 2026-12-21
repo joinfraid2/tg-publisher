@@ -76,3 +76,33 @@ test('common seller formatting without a currency symbol',()=>{
  for(const s of ['8 млн 500','Продам байк 8.500.000','Продам Yamaha Nouvo — 8 500 000 торг','Цена: 8500000'])assert.equal(price(s),8500000,s);
  for(const s of ['Продам байк пробег 8.500.000','Продам байк, номер 123 456 789'])assert.equal(price(s),null,s);
 });
+test('realistic price formats across all Finder categories',()=>{
+ for(const [text,cat,cost] of [
+  ['Продам кофр Givi 36л — 350т','Мотоаксессуары',350000],
+  ['Продам наволочки 35×35 см 100000','Дом и текстиль',100000],
+  ['Продам байк Yamaha 125cc, цена 8.500 млн','Мототранспорт',8500000],
+  ['Кастрюля 3 л — 90 000','Посуда',90000],
+  ['Продам чайник — 85.000','Бытовая техника',85000],
+  ['Стол 120×70 — 300к, доставка за 50к','Мебель',300000],
+  ['Продам ноутбук 16/512 — 12 млн','Электроника',12000000],
+  ['Продам телефон 150 000','Электроника',150000],
+  ['Продам велосипед 1 млн 500 донгов','Спорт',1500000],
+  ['Продам квартиру 2,5 млрд донгов','Жильё',2500000000],
+  ['Продам вазу 120.000, торг','Прочее',120000]
+ ])assert.deepEqual([one(text)?.cat,one(text)?.cost],[cat,cost],text);
+});
+test('daily rentals, contact numbers and unpriced specs are not VND prices',()=>{
+ for(const text of ['Сдам студию 300к/ночь','Сдам дом 500к/день','Сдам комнату 150к за час','Продам байк\nПробег\n20000','Продам телефон +84 123 456 789','Продам стол 200000 рублей','Продам байк 85000','Продам диван, номер 0912 345 678','Продам монитор 4K','Продам стол 100 000–200 000'])assert.equal(one(text).cost,null,text);
+ const r=one('Сдам квартиру 8tr5/мес + deposit 3 млн, вода 100к');
+ assert.deepEqual([r.cost,r.deposit],[8500000,3000000]);
+ assert.deepEqual(one('Продам байки 5 и 10 млн донгов').prices,[5000000,10000000]);
+});
+test('dimensions and model names before bare prices',()=>{
+ for(const [text,cost] of [['Стол 120×70 — 300 000',300000],['Продам айфон 13 — 8.500.000',8500000],['Продам холодильник 1млн500',1500000]])assert.equal(price(text),cost,text);
+});
+test('suspected scooter unit typo stays out of the median',()=>{
+ const r=one('Продам байк 8500млн');
+ assert.equal(r.hint.value,8500000);assert.equal(r.cost,null);
+ assert.equal(stats([r]).n,0);
+ assert.equal(one('Продам квартиру 8500 млн').cost,8500000000);
+});

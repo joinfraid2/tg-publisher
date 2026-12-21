@@ -26,44 +26,66 @@ function category(line) {
 // Normalize currency spellings before pricing, rent classification and deduplication.
 export function priceText(text){
   return text.normalize('NFC').toLowerCase().replace(/[\u00a0\u202f\u2009]/g,' ')
-    .replace(/(\d)[ \t]*млн\.?[ \t]+(\d{3})(?=[ \t]*(?:$|[;!\n]|торг))/gu,(_,a,b)=>a+b+'000₫')
+    .replace(/(\d)[ \t]*(?:млн\.?|миллион(?:а|ов)?|tr|triệu)[ \t]*(\d{3})(?=[ \t]*(?:$|[;!,\n]|торг|донг|внд|vn[dđ]|₫|đ|в месяц|\/мес))/gu,(_,a,b)=>a+b+'000₫')
     .replace(/(\d)[ \t]*tr(\d{1,3})(?!\d)/gu,(_,whole,part)=>whole+part.padEnd(6,'0')+'₫')
-    .replace(/(\d)[ \t]*т\.?[ \t]*(?=внд|донг|vnd|₫)/gu,'$1 тыс')
+    .replace(/(\d)[ \t]*т\.?(?=[ \t]*(?:внд|донг|vnd|₫|$|[;!\n]|торг))/gu,'$1 тыс')
+    .replace(/(\d)[ \t]*(?:млрд|миллиард(?:а|ов)?|tỷ|tỉ)\.?(?!\p{L})/gu,'$1млрд')
+    .replace(/(\d)[ \t]*mln\.?(?!\p{L})/gu,'$1млн')
+    .replace(/(\d{3})[ \t]*(?:dongs?|д\.)(?!\p{L})/gu,'$1₫')
     .replace(/(?<=\d[ \t]{0,8})(миллион(?:а|ов|ы)?|млн|trieu|triệu|tr|тысяч(?:а|и|у)?|тыс|nghìn|ngàn|nghin|ngan|[кk])\.?(?=(?:vnd|vnđ|внд|донг|đồng|dong|đ|₫)|[^\p{L}]|$)/gu,
       (_,unit)=>/^(м|tr)/.test(unit)?'млн':'тыс')
-    .replace(/(?<=(?:\d|млн|тыс)[ \t]{0,8})(?:vnd|vnđ|внд|донг(?:а|и|ов|ах|ами)?|đồng|dong|đ|₫)(?!\p{L})/gu,'₫')
+    .replace(/(?<=(?:\d|млн|млрд|тыс)[ \t]{0,8})(?:vnd|vnđ|внд|(?:вьетнамских )?донг(?:а|и|ов|ах|ами)?|đồng|dong|đ|₫)(?!\p{L})/gu,'₫')
     .replace(/(\d{3})[ \t]+д\.?(?=\s|$)/gu,'$1₫')
     .replace(/(\d+(?:[.,]\d+)?)[ \t]+(?:и|или)[ \t]+(\d+(?:[.,]\d+)?)[ \t]*(млн|тыс)(?!\p{L})/gu,'$1 $3 и $2 $3')
     .replace(/(\d+)[ \t]*млн[ \t]+(\d{1,3})[ \t]*тыс(?:[ \t]*₫)?/gu,(_,a,b)=>String(Number(a)*1000000+Number(b)*1000)+'₫');
 }
-export const pricePattern=/(?<![\d.,+])((?:\d{1,3}(?:[ .,]\d{3}){1,3}|\d+(?:[.,]\d{1,2})?))[ \t]*(млн|тыс|₫)(?:[ \t]*₫)?(?!\p{L})/gu;
+export const pricePattern=/(?<![\d.,+])((?:\d{1,3}(?:[ .,]\d{3}){1,3}|\d+(?:[.,]\d{1,2})?))[ \t]*(млрд|млн|тыс|₫)(?:[ \t]*₫)?(?!\p{L})/gu;
 const foreign=/[$€₽£]|(?:usd|eur|руб(?:л[а-я]+)?|доллар[а-я]*|евро)(?!\p{L})/u;
-const nonPrice=/(?:пробег|одометр|пробежал|проехал|километраж|купил[аи]? за|покупал[аи]? за|старая цена|было|вместо|скидка|экономия|доставка)\s*[:—-]?\s*$/u;
+const nonPrice=/(?:пробег|одометр|пробежал|проехал|километраж|купил[аи]? за|покупал[аи]? за|покупка за|старая цена|изначально|было|вместо|скидка(?: на)?|экономия|доставка|доставк[ау] за|скину|торг на|новый стоит)\s*[:—-]?\s*$/u;
+const productSpec=/(?:\d+\s*[×хx*\/]\s*|(?:модель|iphone|айфон|galaxy|ipad|redmi|samsung|playstation|gopro|xiaomi|nvx|nouvo|wave|vario|lexi|sirius|pcx|aerox)\s*[a-z]?\s*)\d{1,4}\s*[-–—]?\s*$/u;
 function amounts(text) {
   const s=priceText(text);
   const nums=new Set();
   let ambiguous=false;
-  for(const line of s.split(/[\n;]+/)){
+  const lines=s.split(/[\n;]+/);
+  for(const [index,line] of lines.entries()){
+    const previous=lines[index-1]||'';
+    if(/^(?:\s*\d)/u.test(line)&&nonPrice.test(previous))continue;
     for(const m of line.matchAll(pricePattern)){
       const before=line.slice(0,m.index),after=line.slice(m.index+m[0].length);
       if(nonPrice.test(before)||/^\s*(?:км|km|часов|метров|подписчиков|просмотров|человек|mah|мач)(?!\p{L})/u.test(after))continue;
       if(foreign.test(line)&&!m[0].endsWith('₫')){ambiguous=true;continue}
       if(m[2]==='тыс'&&/^[248]$/.test(m[1])&&/телевизор|телек|монитор|экран|камера|разрешение|видео|проектор/u.test(line)&&!/цена\s*[:—-]?\s*$/u.test(before))continue;
       // A model number followed by a dash is common, e.g. NVX 155 — 23 млн.
-      const left=before.match(/(\d+(?:[.,]\d+)?)\s*(млн|тыс|₫)?\s*[-–—/]\s*$/u);
-      if(left&&!foreign.test(before)&&!/(?:nvx|nouvo|wave|vario|lexi|iphone|айфон|galaxy|sirius|pcx|aerox)\s*$/u.test(before.slice(0,left.index))){ambiguous=true;continue}
+      const left=before.match(/(\d+(?:[.,]\d+)?)\s*(млрд|млн|тыс|₫)?\s*[-–—/]\s*$/u);
+      if(left&&!productSpec.test(before)&&!foreign.test(before)){ambiguous=true;continue}
       if(/^\s*[-–—/]\s*\d/u.test(after)&&!foreign.test(after)){ambiguous=true;continue}
-      const scale=m[2]==='млн'?1e6:m[2]==='тыс'?1e3:1;
+      const scale=m[2]==='млрд'?1e9:m[2]==='млн'?1e6:m[2]==='тыс'?1e3:1;
       const grouped=/^\d{1,3}([ .,])\d{3}(?:\1\d{3})*$/u.test(m[1]);
       if(!grouped&&!/^\d+(?:[.,]\d{1,2})?$/u.test(m[1]))continue;
+      if(scale>=1e6&&/^\d{1,3}[.,]\d{3}$/u.test(m[1])){
+        const decimal=Math.round(Number(m[1].replace(',','.'))*scale);
+        if(decimal>0)nums.add(decimal);
+        continue;
+      }
       const n=Number(grouped?m[1].replace(/[ .,]/g,''):m[1].replace(',','.'));
       if(n>0&&n*scale<1e13)nums.add(Math.round(n*scale));
     }
-    const bare=line.trim().match(/^(?:💰\s*)?(?:(?:цена|стоимость)\s*[:—-]?\s*)?([1-9]\d{0,2}([., ])\d{3}\2\d{3})[.!]?$/u);
-    const labeled=line.match(/(?:цена|стоимость|отдам за|цена продажи)\s*[:—-]?\s*([1-9]\d{5,7}|[1-9]\d{0,2}([., ])\d{3}(?:\2\d{3})?)(?:\s*торг)?[.!]?\s*$/u);
-    const inline=line.match(/(?:продам|продаю|цена|отдам за|стоимость|сдам|за)\s+.*?(?<![\d.,+])([1-9]\d{0,2}([., ])\d{3}\2\d{3})(?:\s*торг)?[.!]?\s*$/u);
-    const raw=bare||labeled||inline;
-    if(raw&&!foreign.test(line)&&!/(?:старая цена|пробег|одометр|телефон|номер|связь|whatsapp|zalo|\+)/u.test(line))nums.add(Number(raw[1].replace(/[ .,]/g,'')));
+    // Bare VND amounts need an item, sale context or an explicit label.
+    const raw=line.trim().match(/(?<![\p{L}\d.,+])([1-9]\d{0,2}([., ])\d{3}(?:\2\d{3})?|[1-9]\d{4,7})(?:[ \t]*[,!.]?[ \t]*(?:торг(?: уместен)?|за штуку|\/мес(?:яц)?|в месяц|за месяц))?[.!]?$/u);
+    if(!raw||foreign.test(line))continue;
+    const prefix=line.trim().slice(0,raw.index).trimEnd();
+    const value=Number(raw[1].replace(/[ .,]/g,''));
+    if(!raw[2]&&value<100000&&category(s)==='Мототранспорт')continue;
+    if(!prefix&&/(?:номер|телефон|тел\.|связь|zalo|whatsapp)\s*:?\s*$/u.test(previous))continue;
+    const label=/(?:цена|стоимость|отдам за|продам за|цена продажи|аренда|депозит|залог|💰)\s*[:—-]?$/u.test(prefix);
+    if(productSpec.test(prefix)&&value<1e8){nums.add(value);continue}
+    if(!label&&/(?:\+\d[\d ()-]*|(?:ватсап|zalo|whatsapp|контакт|номер)\D*[\d ()-]*)$/u.test(prefix))continue;
+    if(nonPrice.test(prefix)||/(?:пробег|одометр|номер|связь|whatsapp|zalo|тел\.|контакт|ватсап|телефон\s*:|\+|\d[.,]|\d\s*[-–—/])\s*[:—-]?\s*$/u.test(prefix))continue;
+    if(!label&&(/(?:\+?84|\d{2,})[ .-]$/.test(line.trim().slice(0,raw.index))||/\b0\d{1,3}[ .-]/.test(prefix)||value>=1e8))continue;
+    const standalone=!prefix&&((raw[2]&&value>=1e6)||sale.test(s)||rent.test(s)||category(s)!=='Прочее');
+    if(label||standalone||sale.test(prefix)||rent.test(prefix)||category(prefix)!=='Прочее')nums.add(value);
+
   }
   return ambiguous?null:[...nums];
 }
@@ -92,14 +114,14 @@ function classify(text){
 }
 function rentAmounts(text,pass){
   const sums={monthly:new Set(),deposit:new Set(),fee:new Set()};
-  const chunks=priceText(text).replace(/(\d[\d .,]*\s*(?:млн|тыс|к|k|₫|vnd))[ \t]+за переуступку(?![ \t:—-]*\d)/gi,'за переуступку $1').split(/[;\n]+|,(?!\d)|(?=\s+(?:депозит|залог|аренда|за переуступку|переуступка\s*[:—-]|комиссия|электричество|вода|стоимость переуступки))/i);
+  const chunks=priceText(text).replace(/(\d[\d .,]*\s*(?:млн|тыс|к|k|₫|vnd))[ \t]+за переуступку(?![ \t:—-]*\d)/gi,'за переуступку $1').split(/[;\n]+|,(?!\d)|(?=\s+(?:депозит|залог|deposit|аренда|за переуступку|переуступка\s*[:—-]|комиссия|электричество|вода|стоимость переуступки))/i);
   for(const raw of chunks){
     const part=raw.trim();
     const n=price(part);
-    if(!n||/сутк|в день|за день|недел|электр|коммунал|вода|квт|интернет|парковк|комисси/i.test(part))continue;
+    if(!n||/за час|в час|\/час|сутк|ночь|ночи|посуточ|в день|за день|\/\s*(?:день|дн|day|night|нед)|недел|электр|коммунал|вода|квт|интернет|парковк|комисси/i.test(part))continue;
     const field=/депозит|залог|deposit/i.test(part)?'deposit':
       /за переуступку|(?:цена|плата|стоимость) переуступки|переуступка\s*[:—-]|за передачу/i.test(part)&&!/месяц|\/мес/i.test(part)?'fee':
-      /месяц|\/\s*мес|ежемесяч|month|аренда\s*[:—-]?\s*\d/i.test(part)||!pass?'monthly':null;
+      /месяц|\/\s*мес|ежемесяч|month|tháng|аренда\s*[:—-]?\s*\d/i.test(part)||!pass?'monthly':null;
     if(field)sums[field].add(n);
   }
   return Object.fromEntries(Object.entries(sums).map(([k,v])=>[k,v.size===1?[...v][0]:null]));
@@ -133,7 +155,17 @@ export function adjusted(item,fix={}){
   const tinyBike=cat==='Мототранспорт'&&deal==='Продажа'&&cost>0&&cost<100;
   if(tinyBike)cost=null;
   const prices=!tinyBike&&!cost&&deal==='Продажа'&&!rental?(amounts(item.line)||[]):[];
-  const hint=cost==null&&!prices.length?bikeHint(item.line,cat,deal):null;
+  let hint=cost==null&&!prices.length?bikeHint(item.line,cat,deal):null;
+  // A four-digit shorthand with a million suffix is ambiguous for a scooter.
+  // Reuse the same safeguards as shorthand without a unit, never feed it to stats.
+  if(cat==='Мототранспорт'&&deal==='Продажа'&&cost>=1e9){
+    const normalized=priceText(item.line);
+    const typo=normalized.match(/(?<![\d.,])(\d{4,5})[ \t]*млн(?:[ \t]*₫)?(?!\p{L})/u);
+    if(typo&&Number(typo[1])*1e6===cost){
+      hint=bikeHint(normalized.replace(typo[0],'цена '+typo[1]),cat,deal);
+      if(hint){hint.raw=typo[0];cost=null}
+    }
+  }
   const cc=cat==='Мототранспорт'?engineSize(item.line):null;
   return {...item,cat,deal,subtype,rental,cost,prices,hint,tinyBike,cc,...parts,edited:cat!==item.autoCat||deal!==item.autoDeal};
 }

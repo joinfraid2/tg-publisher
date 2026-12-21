@@ -24,3 +24,14 @@ test('city directories partition the catalog and include places to start',()=>{
  assert.equal(cityGroups('Далат').some(e=>e.user==='avito_danang'),false);
  assert.equal(cityGroups('Дананг').some(e=>e.user==='danang_nedvijimost'),true);
 });
+import {proposal} from './directory.mjs';
+test('suggestions accept public addresses and prepare a review draft',()=>{
+ for(const input of ['@new_chat','t.me/new_chat',' https://t.me/new_chat/ ']){
+  const url=new URL(proposal(input,'Далат','Жильё').url);
+  assert.equal(url.origin+url.pathname,'https://github.com/joinfraid2/tg-publisher/issues/new');
+  assert.equal(url.searchParams.get('body'),'Город — Далат\n\nТематика — Жильё\n\nГруппа — https://t.me/new_chat');
+ }
+ assert.match(proposal('@'+catalog[0].user.toUpperCase()).error,/уже/);
+ for(const input of ['','t.me/+secret','https://t.me/joinchat/secret','t.me/abcde/10','t.me/abcde?x=y','https://evil.tld/t.me/abcde','@some_bot','@bad name'])
+  assert.ok(proposal(input).error,input);
+});

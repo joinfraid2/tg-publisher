@@ -11,13 +11,41 @@ export function linkGroups(groups){
   for(const g of groups)for(const name of g.names||[])if(name)known.set(name.toLowerCase(),g);
   return catalog.map(entry=>({...entry,group:known.get(entry.user.toLowerCase())}));
 }
+export function proposal(input,city,topic){
+  const user=input.trim().match(/^(?:@|(?:https?:\/\/)?t\.me\/)([a-z][a-z0-9_]{4,31})\/?$/i)?.[1];
+  if(!user||/^(?:joinchat|share|proxy|socks|login|addstickers|addemoji|boost|invoice|contact|addlist|.*bot)$/i.test(user))
+    return {error:'Укажите публичный @адрес группы или ссылку t.me без приглашения и номера сообщения.'};
+  const existing=catalog.find(e=>e.user.toLowerCase()===user.toLowerCase());
+  if(existing)return {error:'Группа уже в каталоге · '+existing.city+' · '+existing.title};
+  const address='https://t.me/'+user;
+  const params=new URLSearchParams({title:'Группа для каталога · '+city+' · '+user,
+    body:['Город — '+city,'Тематика — '+topic,'Группа — '+address].join('\n\n')});
+  return {address,url:'https://github.com/joinfraid2/tg-publisher/issues/new?'+params};
+}
+function setupSuggestion($,city){
+  const dialog=$('suggest'),input=$('suggest-link'),place=$('suggest-city'),topic=$('suggest-topic'),send=$('suggest-send');
+  fillCities(place);
+  function preview(){
+    const result=proposal(input.value,place.value,topic.value);
+    $('suggest-status').textContent=input.value.trim()?result.error||result.address:'';
+    send.hidden=!result.url;
+    if(result.url)send.href=result.url;
+    else send.removeAttribute('href');
+  }
+  $('suggest-open').onclick=()=>{
+    place.value=city.value;topic.selectedIndex=0;input.value='';preview();dialog.showModal();input.focus();
+  };
+  input.oninput=place.onchange=topic.onchange=preview;
+  $('suggest-close').onclick=()=>dialog.close();
+  dialog.onclose=()=>{input.value='';preview()};
+}
 export function setupDirectory({session,refresh,add,save}){
   const $=id=>document.getElementById(id);
   const box=$('directory'),note=$('dir-note'),list=$('dir-list'),filter=$('dir-filter');
   const chosen=new Set();
   let rows=[],working=false;
   const city=$('dir-city');
-  fillCities(city);
+  fillCities(city);setupSuggestion($,city);
   function resetSelection(){
     chosen.clear();note.textContent='';$('dir-search').value='';
     filter.options.length=2;filter.value='';
@@ -103,5 +131,5 @@ export function setupDirectory({session,refresh,add,save}){
     working=true;render();
     try{note.textContent=await save(ids,city.value)}finally{working=false;render()}
   };
-  return ()=>{city.value=defaultCity;chosen.clear();box.close();list.replaceChildren();note.textContent='';$('dir-search').value='';filter.value=''};
+  return ()=>{$('suggest').close();city.value=defaultCity;chosen.clear();box.close();list.replaceChildren();note.textContent='';$('dir-search').value='';filter.value=''};
 }

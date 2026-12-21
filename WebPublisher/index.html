@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.13</title>
+  <title>TG Market Assistant 1.14</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
@@ -26,12 +26,21 @@
     </aside>
     <p id="app-status" class="status" role="status">Загружаю веб-версию…</p>
 
+    <dialog id="suggest" aria-labelledby="suggest-title">
+      <div class="row spread"><h2 id="suggest-title">Предложить группу</h2><button id="suggest-close">Закрыть</button></div>
+      <label>Город<select id="suggest-city"></select></label>
+      <label>Публичная группа Telegram<input id="suggest-link" placeholder="@group или https://t.me/group" maxlength="90" autocapitalize="none" autocomplete="off" spellcheck="false"></label>
+      <label>Тематика<select id="suggest-topic"><option>Барахолка</option><option>Жильё</option><option>Транспорт</option><option>Городской чат</option><option>Другое</option></select></label>
+      <p id="suggest-status" role="status"></p>
+      <p class="hint">На GitHub откроется черновик. Войдите и подтвердите отправку. Заявка и ваше имя на GitHub будут видны всем. Группу добавим только после проверки.</p>
+      <a class="primary" id="suggest-send" target="_blank" rel="noopener noreferrer" hidden>Открыть заявку на GitHub ↗</a>
+    </dialog>
     <dialog id="directory" aria-labelledby="dir-title">
       <div class="row spread"><h2 id="dir-title">Каталог групп Вьетнама</h2><button id="dir-close">Закрыть</button></div>
       <p id="dir-help" class="hint"></p>
       <div class="row dir-input"><label>Город<select id="dir-city"></select></label><label>Подборка<select id="dir-filter"><option value="">Все группы</option><option value="start">Для старта</option></select></label>
       <label>Поиск<input type="search" id="dir-search" placeholder="Название, тема или @адрес"></label></div>
-      <div class="row spread"><small id="dir-count"></small><button id="dir-refresh">Обновить мои группы</button></div>
+      <div class="row spread"><small id="dir-count"></small><button id="suggest-open">＋ Предложить группу</button><button id="dir-refresh">Обновить мои группы</button></div>
       <div id="dir-actions" hidden><div class="row"><button id="dir-pick">Выбрать доступные в подборке</button><button id="dir-clear">Снять все</button></div>
       <div class="row"><button class="primary" id="dir-add">Добавить в Finder</button><button id="dir-save">Создать набор Publisher</button></div></div>
       <div role="status" id="dir-note"></div>
