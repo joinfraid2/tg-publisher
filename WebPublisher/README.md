@@ -65,7 +65,7 @@ python -m http.server 8080 --bind 127.0.0.1 --directory dist
 
 ## Автоматическая публикация
 
-После каждого влития в ветку `tg-market-assistant` GitHub Actions запускает тесты, собирает приложение и выкладывает именно эту сборку на Cloudflare. Для этого в настройках репозитория (Settings → Secrets and variables → Actions) нужны секреты `CLOUDFLARE_API_TOKEN` (токен по шаблону «Edit Cloudflare Workers») и `CLOUDFLARE_ACCOUNT_ID`. Без них публикация пропускается с предупреждением. Повторить публикацию вручную можно в Actions → TG Market Assistant → Run workflow.
+Воркер подключён к репозиторию через Cloudflare Workers Builds: после каждого push в ветку `tg-market-assistant` Cloudflare сам собирает и выкладывает приложение. GitHub Actions при этом запускает тесты, аудит зависимостей и полную сборку. Если проверка в GitHub упала, исправьте ошибку и сделайте новый push.
 
 ## Участие в проекте
 
