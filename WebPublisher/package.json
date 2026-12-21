@@ -1,6 +1,6 @@
 {
-  "name": "tg-publisher-web",
-  "version": "0.2.0",
+  "name": "tg-market-assistant",
+  "version": "1.20.0",
   "private": true,
   "scripts": {
     "build": "webpack --mode production",

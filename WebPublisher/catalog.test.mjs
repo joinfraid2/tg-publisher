@@ -66,7 +66,11 @@ test('bike shorthand stays separate from confirmed prices',()=>{
  for(const text of ['чайник','пылесос','кофр на байк','зеркало для скутера','байк на разбор','байк\nПробег:','байк\nАренда']){
   assert.equal(post('Продам '+text+'\n8500')[0].hint,null,text);
  }
- for(const raw of ['2020','125','850 USD','8500 ₽','8500 км','8500 ₫','1,5 млн','850к','8500\n10 млн']){
+ {
+  const [r]=post('Продам байк\n850 USD');
+  assert.equal(r.hint.usd,850);assert.equal(r.cost,null);assert.equal(stats([r]).n,0);
+ }
+ for(const raw of ['2020','125','8500 ₽','8500 км','8500 ₫','1,5 млн','850к','8500\n10 млн']){
   assert.equal(post('Продам байк\n'+raw)[0].hint,null,raw);
  }
  assert.equal(post('Продам байк\n1,5 млн')[0].cost,1500000);
@@ -109,4 +113,13 @@ test('reparse legacy split listing locally and retain favorite keys',()=>{
  feed.items=reparseCached(feed);
  assert.equal(feed.items.length,1);
  assert.deepEqual(new Set(combine(feed.items)[0].aliases),new Set([feed.items[0].key,'legacy1','legacy2']));
+});
+import {budget} from './catalog.mjs';
+test('budget input accepts millions and shorthand',()=>{
+  for(const [v,n] of [['5',5e6],['5,5',5.5e6],['5 млн',5e6],['5m',5e6],['5tr',5e6],['500k',5e5],['5 000 000',5e6],['5.000.000',5e6],['5000000',5e6],['',0],['abc',NaN]])
+    assert.deepEqual(budget(v),n,v);
+  const r={cat:'Мебель',deal:'Продажа',cost:3e6,date:Date.now(),area:'Центр'};
+  assert.ok(match(r,{low:'2',high:'4 млн'}));
+  assert.ok(!match(r,{low:'3500000'}));
+  assert.ok(match(r,{low:'3000000'}));
 });

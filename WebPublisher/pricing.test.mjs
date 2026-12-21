@@ -176,3 +176,25 @@ test('omitted thousands are estimates only in the observed contexts',()=>{
  const unknown=one('Продаётся скутер 50сс. Возможна аренда скутера.\nПробег: 9к');
  assert.equal(unknown.cost,null);assert.equal(unknown.hint,null);
 });
+test('bare amount followed by a bargaining remark',()=>{
+  for(const text of ['Продам ноутбук. Цена 12 000 000 (торг)','Продам ноутбук 12 000 000 или обмен','Продам ноутбук 12 000 000 срочно','Продам ноутбук 12 000 000 (торг уместен)'])
+    assert.equal(one(text).cost,12000000,text);
+});
+test('slang and labelled latin m',()=>{
+  assert.equal(one('Продам Sirius 110 2015 года, 8 лямов').cost,8000000);
+  assert.equal(one('Продам шкаф, цена 3m').cost,3000000);
+  assert.equal(one('Продам шкаф высотой 2m').cost??null,null);
+});
+test('dollar prices become display-only estimates',()=>{
+  const r=one('Продам iPhone 13 128gb за 300$');
+  assert.equal(r.cost,null);assert.equal(r.hint.usd,300);assert.ok(r.hint.value>1e6);
+  assert.equal(stats([r]).n,0);
+  assert.equal(one('Сдам квартиру 400$ в месяц').hint.usd,400);
+  assert.equal(one('Продам ноутбук 300$ или 500 евро').hint,null);
+  assert.equal(one('Купил за 900$, продам за 12 млн').hint,null);
+});
+test('monthly bike rental is marked',()=>{
+  assert.equal(one('Аренда байка 3,5 млн/мес').monthlyRate,true);
+  assert.equal(one('Аренда байка 150k в день').monthlyRate,false);
+  assert.equal(one('Аренда байка 150k в день').daily,true);
+});

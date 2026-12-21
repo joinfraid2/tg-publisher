@@ -3,16 +3,16 @@ import {downloadPhoto} from './photo.mjs';
 import {enableSwipe} from './swipe.mjs';
 import {migratePrices,recordPrice,priceExport,recoverPriceTexts} from './price-log.mjs';
 import {cities,defaultCity,fillCities,linkGroups} from './directory.mjs';
-import {recognize} from './recognize.mjs';
+import {recognize,releaseRecognizer} from './recognize.mjs';
 import {saleMark,similar,bySeller,authorKnown,estimate} from './insights.mjs';
-import {loadMode,blank,match,combine,fetchFeed,ageLimit,groupedCards,reparseCached} from './catalog.mjs';
+import {loadMode,blank,match,combine,fetchFeed,ageLimit,groupedCards,reparseCached,budget} from './catalog.mjs';
 import {openStorage,accountStorage} from './storage.mjs';
 import {beginProgress,clearProgress,loading} from "./progress.mjs";
 import {parse,stats,types,adjusted,subtypes} from './pricing.mjs';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 const money=n=>n?new Intl.NumberFormat('ru-RU').format(n)+' ₫':'Цена не указана';
-export function createMarket(client,busy){
+export function createMarket(client,busy,authLost=()=>false,refreshGroups=async()=>{}){
   const currencyHint=createCurrencyHints();
   let groups=[],rows=[],visible=[],limit=20,version=0,until=0;
   const seen=new Set(),saved=new Set(),picked=new Set(),media=new Map();
@@ -283,10 +283,10 @@ export function createMarket(client,busy){
     if(r.manualPrice===null)return 'Цена не указана';
     if(r.deal==='Бесплатно')return 'Бесплатно';
     if(r.prices?.length>1)return r.prices.map(n=>n>=1e6&&n%10000===0?String(n/1e6).replace('.',',')+' млн ₫':money(n)).join(' · ')+(r.daily?' / день':'');
-    if(r.rental)return r.cost?money(r.cost)+' / мес.':'Аренда не уточнена';
-    if(r.hint)return '≈ '+(!r.hint.localThousands&&r.hint.value>=20000000&&r.hint.raw.endsWith('00')?money(r.hint.value/10)+' или ':'')+money(r.hint.value)+' (в тексте «'+r.hint.raw+'»)';
+    if(r.rental)return r.cost?money(r.cost)+' / мес.':r.hint?.usd?'≈ '+money(r.hint.value)+' / мес. (в тексте «'+r.hint.raw+'»)':'Аренда не уточнена';
+    if(r.hint)return '≈ '+(!r.hint.usd&&!r.hint.localThousands&&r.hint.value>=20000000&&r.hint.raw.endsWith('00')?money(r.hint.value/10)+' или ':'')+money(r.hint.value)+(r.daily?' / день':r.monthlyRate?' / мес.':'')+' (в тексте «'+r.hint.raw+'»)';
     if(r.tinyBike)return 'Цена требует уточнения';
-    return (r.daily&&r.cost&&r.manualPrice===undefined&&/(?:^|[^а-я])от\s*\d/i.test(r.line)?'от ':'')+money(r.cost)+(r.daily&&r.cost?' / день':'');
+    return (r.daily&&r.cost&&r.manualPrice===undefined&&/(?:^|[^а-я])от\s*\d/i.test(r.line)?'от ':'')+money(r.cost)+(r.daily&&r.cost?' / день':r.monthlyRate&&r.cost?' / мес.':'');
   }
   function describeItem(r){
     return [r.cat,r.subtype,r.cat==='Мототранспорт'?(r.cc?r.cc.toLocaleString('ru')+' см³':'Объём не определён'):'',r.deal,r.edited?'исправлено':''].filter(Boolean).join(' · ');
@@ -351,27 +351,42 @@ export function createMarket(client,busy){
     $('pics').checked=!!f.pics;$('likes').checked=!!f.likes;
     picked.clear();limit=20;render();
   }
+  // Settings are collected at once but written with a short delay, so typing
+  // in the search box does not rewrite the whole record on every key press.
+  // Viewed listings are a separate record, written only when they change.
+  let prefsTimer=null,seenDirty=false;
+  const failed=current=>()=>{if(owner===current)$('cache-note').textContent='Не удалось записать данные. Проверьте свободное место и настройки браузера.'};
   function persist(data=false){
     if(!ready||!owner)return;
     state.hideRead=$('hide-read').checked;state.includeClosed=$('include-closed').checked;
-    state.filters=filters();state.saved=[...saved];state.seen=[...seen];state.depth=value('depth');
+    state.filters=filters();state.saved=[...saved];state.depth=value('depth');
     state.ids=checked();state.folder=value('finder-folder');state.interval=value('interval-find');
-    const {feeds,...prefs}=state;
     if(!store)return;
-    const current=owner;
-    const failed=()=>{if(owner===current)$('cache-note').textContent='Не удалось записать данные. Проверьте свободное место и настройки браузера.'};
-    store.put('finder-prefs',prefs).catch(failed);
-    if(data)store.put('finder-feeds',feeds).catch(failed);
+    clearTimeout(prefsTimer);
+    prefsTimer=setTimeout(flush,400);
+    if(data)store.put('finder-feeds',state.feeds).catch(failed(owner));
   }
+  function flush(){
+    clearTimeout(prefsTimer);prefsTimer=null;
+    if(!store||!owner)return;
+    const {feeds,seen:legacy,...prefs}=state;
+    const items={'finder-prefs':prefs};
+    if(seenDirty){items['finder-seen']=[...seen];seenDirty=false}
+    store.putMany(items).catch(failed(owner));
+  }
+  window.addEventListener('pagehide',()=>{if(prefsTimer||seenDirty)flush()});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&(prefsTimer||seenDirty))flush()});
   async function restore(account){
     const current=String(account);
     try{
       const db=await openStorage();
       const local=accountStorage(db,current);
-      const [prefs,feeds]=await Promise.all([local.get('finder-prefs'),local.get('finder-feeds')]);
+      const [prefs,feeds,viewed]=await Promise.all([local.get('finder-prefs'),local.get('finder-feeds'),local.get('finder-seen')]);
       if(owner!==current)return;
       store=local;
       state={...blank(),...prefs,feeds:feeds||{}};
+      // Older versions kept viewed listings inside the settings record.
+      if(viewed)state.seen=viewed;else if(state.seen?.length)seenDirty=true;
       migratePrices(state);
       if(!cities.includes(state.city))state.city=defaultCity;
       cityLabel();subscriptionsAfterSwitch();
@@ -428,7 +443,7 @@ export function createMarket(client,busy){
     $('watch-list').replaceChildren();$('inbox').replaceChildren();
     for(const f of state.watches){
       const d=node('div',null,'row watch');
-      d.append(button([f.term,f.kind,f.subtype,f.engine&&Array.from($('engine').options).find(o=>o.value===f.engine)?.text,f.kind==='Жильё'?'':f.deal,f.area,f.low?'от '+f.low:'',f.high?'до '+f.high:'',f.period+' дн.',f.pics?'с фото':''].filter(Boolean).join(' · '),()=>{apply(f);persist()}),
+      d.append(button([f.term,f.kind,f.subtype,f.engine&&Array.from($('engine').options).find(o=>o.value===f.engine)?.text,f.kind==='Жильё'?'':f.deal,f.area,budget(f.low)?'от '+money(budget(f.low)):'',budget(f.high)?'до '+money(budget(f.high)):'',f.period+' дн.',f.pics?'с фото':''].filter(Boolean).join(' · '),()=>{apply(f);persist()}),
         button('Удалить',()=>{state.watches=state.watches.filter(x=>x!==f);persist();subscriptions()}));
       $('watch-list').append(d);
     }
@@ -462,7 +477,7 @@ export function createMarket(client,busy){
   $('interval-find').onchange=()=>{schedule();persist()};
   $('erase-catalog').onclick=()=>{
     if(running||loading()||!confirm('Удалить объявления, журнал, историю цен, избранное, подписки и настройки поиска этого аккаунта? Ручные исправления сохранятся.'))return;
-    state={...blank(),city:activeCity()};saved.clear();seen.clear();rows=[];pending=null;clearInterval(ticker);
+    state={...blank(),city:activeCity()};saved.clear();seen.clear();seenDirty=true;rows=[];pending=null;clearInterval(ticker);
     for(const url of media.values())URL.revokeObjectURL(url);
     media.clear();photoRequests.clear();$('detail-content').replaceChildren();
     $('depth').value='300';$('interval-find').value='15';$('finder-folder').value='';$('finder-name').value='';
@@ -485,7 +500,7 @@ export function createMarket(client,busy){
           const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(alias));
           if(gen!==version)return;
           const id='tgma.fix.'+owner+'.'+Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
-          if(seen.has(id)){seen.add(item.id);break}
+          if(seen.has(id)){seen.add(item.id);seenDirty=true;break}
         }
       }
       if(item.edited)logFix(item,'Ранее сохранено',item,true);
@@ -595,6 +610,8 @@ export function createMarket(client,busy){
     picked.clear();limit=20;render();
   }
   function clean(){
+    if(prefsTimer||seenDirty)flush();
+    seenDirty=false;releaseRecognizer();
     switching=false;priceDialog.close();closeFilters();clearProgress();running=false;pending=null;due=0;ready=false;clearInterval(ticker);store=null;state=blank();priorKeys.clear();photoRequests.clear();
     $('sources').querySelectorAll('input,select,#mark-shown,#clear-all').forEach(x=>x.disabled=false);
     $('refresh-all').disabled=false;$('cache-note').textContent='';$('interval-find').value='15';$('depth').value='300';
@@ -602,7 +619,7 @@ export function createMarket(client,busy){
     preview.close();log.close();$('changes').close();$('read-report').close();$('changes-list').replaceChildren();showReport();
     cityLabel();refreshState();version++;owner='';$('fix').close();visible=[];folders=[];$('finder-folder').replaceChildren(new Option('Все группы',''));$('finder-name').value='';$('marked').textContent='';saved.clear();seen.clear();picked.clear();rows=[];groups=[];until=0;
     for(const url of media.values())URL.revokeObjectURL(url);
-    media.clear();$('details').close();$('detail-content').replaceChildren();$('choices').replaceChildren();$('sync').disabled=false;
+    media.clear();$('details').close();$('detail-content').replaceChildren();$('choices').replaceChildren();refreshState();
   }
   let folders=[];
   function filterGroups(){
@@ -630,20 +647,20 @@ export function createMarket(client,busy){
     filterGroups();
   };
   // Keep shortcuts in sync with the existing progress and publication controls.
+  // One place decides which loading controls are available.
   function refreshState(){
-    citySelect.disabled=!ready||switching||running||$('reload').disabled||$('reload-find').disabled;
-    $('dir-find').disabled=switching||running||$('reload-find').disabled;
-    $('quick-groups').disabled=switching||$('reload-find').disabled||$('reload').disabled||running;
-    $('quick-ads').disabled=switching||$('sync').disabled||running;
+    const loadingNow=loading(),publishing=busy()||$('reload').disabled;
+    citySelect.disabled=!ready||switching||running||loadingNow||publishing;
+    $('dir-find').disabled=switching||running||loadingNow;
+    $('quick-groups').disabled=switching||running||loadingNow||publishing;
+    $('quick-ads').disabled=switching||running||loadingNow;
     $('quick-ads').textContent=running?'Обновляем объявления…':'Обновить объявления';
   }
-  const refreshObserver=new MutationObserver(refreshState);
-  for(const id of ['reload-find','reload','sync']){
-    refreshObserver.observe($(id),{attributes:true,attributeFilter:['disabled']});
-  }
+  document.addEventListener('tgma-progress',refreshState);
+  // The Publisher list shares the same group load; follow its button state.
+  new MutationObserver(refreshState).observe($('reload'),{attributes:true,attributeFilter:['disabled']});
   refreshState();
-  $('reload-find').onclick=()=>{if(!running)$('reload').click()};
-  $('quick-groups').onclick=()=>$('reload-find').click();
+  $('quick-groups').onclick=()=>{if(!running&&!loading())refreshGroups()};
   $('quick-ads').onclick=()=>{
     if(!checked().length||!ready){
       $('sources').open=true;
@@ -651,7 +668,7 @@ export function createMarket(client,busy){
       $('finder-folder').focus();
       return;
     }
-    $('sync').click();
+    sync(false);
   };
   async function sources(list,available=[]){
     folders=available;
@@ -687,12 +704,11 @@ export function createMarket(client,busy){
     persist(true);schedule();
     if(rows.length)$('sources').open=false;
     if(!checked().length){
-      $('info').textContent=activeCity()+' · Выберите «Рекомендуемые группы» или отметьте свои группы для поиска.';
+      $('info').textContent=activeCity()+' · Откройте «Каталог групп» или отметьте свои группы для поиска.';
       return;
     }
     $('info').textContent=rows.length?'Из локальной базы: '+rows.length+' · Нажмите «Обновить объявления», чтобы проверить новые сообщения.':list.length?'До 30 дней истории. Загрузятся все отмеченные группы, включая скрытые фильтром.':'Доступных групп нет.';
   }
-  $('sync').onclick=()=>sync(false);
   $('refresh-all').onclick=()=>sync(true);
   async function sync(full,background=false){
     if(switching||running||loading()||!ready)return;
@@ -704,8 +720,6 @@ export function createMarket(client,busy){
     const progress=background?null:beginProgress('Загружаем объявления');
     $('sources').querySelectorAll('input,select,#mark-shown,#clear-all').forEach(x=>x.disabled=true);
     if(!background)$('info').textContent='Загружаем объявления…';
-    if(!background)$('sync').textContent='Идёт загрузка…';
-    else $('sync').disabled=true;
     $('refresh-all').disabled=true;
     const audit={at:Date.now(),auto:background,depth,groups:chosen.map(g=>({name:g.title,mode:loadMode(state.feeds[g.id],depth,full,background),reason:'Не проверена',read:0}))};
     let completed=0,successful=0,total=0,more=false;
@@ -731,6 +745,7 @@ export function createMarket(client,busy){
           successful++;
         }catch(e){
           if(gen!==version)return;
+          if(authLost(e))return;
           entry.reason=e.seconds?'Пауза Telegram':'Ошибка загрузки, сохранены прежние данные';
           if(e.seconds){until=Date.now()+e.seconds*1000;break}
         }
@@ -757,7 +772,6 @@ export function createMarket(client,busy){
       progress?.finish('Не удалось завершить загрузку',$('info').textContent,true);
     }finally{if(gen===version){
       $('sources').querySelectorAll('input,select,#mark-shown,#clear-all').forEach(x=>x.disabled=false);
-      if(background)$('sync').disabled=false;
       running=false;refreshState();filterGroups();$('refresh-all').disabled=false;schedule();
     }}
   }
@@ -806,6 +820,7 @@ export function createMarket(client,busy){
       }
       display(media.get(key)||media.get(base));
     }).catch(e=>{
+      if(gen===version&&authLost(e))return;
       if(gen===version&&e?.seconds)until=Math.max(until,Date.now()+e.seconds*1000);
       if(!active())return;
       if(media.has(base))display(media.get(base));
@@ -833,7 +848,7 @@ export function createMarket(client,busy){
     if(r.closed||read)el.append(node('span',r.closed||'Просмотрено',r.closed?'sold-badge':'read-badge'));
   }
   function readItem(item){
-    seen.delete(item.id);seen.add(item.id);
+    seen.delete(item.id);seen.add(item.id);seenDirty=true;
     if(seen.size>10000)seen.delete(seen.values().next().value);
     for(const el of $('tiles').children)if(el.dataset.item===item.id)mark(el,item);
     persist();
@@ -898,7 +913,7 @@ export function createMarket(client,busy){
         persist(true);
         if($('details').open)refreshAfterDetail=true;else render();
       }catch(e){
-        if(gen!==version)return;
+        if(gen!==version||authLost(e))return;
         if(e.seconds)until=Date.now()+e.seconds*1000;
         inquiry.textContent='Проверка не удалась. Статус неизвестен.';
       }finally{check.disabled=false}
@@ -1012,7 +1027,8 @@ export function createMarket(client,busy){
       content.append(positions);
     }
     inspect(item,content,frame);
-    if(item.hint)content.append(node('p','Разрядность цены неясна. Это предположение. Уточните цену у продавца. Оценка не участвует в фильтре цены и статистике.'));
+    if(item.hint?.usd)content.append(node('p','Цена указана в долларах: '+item.hint.raw+'. Сумма в донгах приблизительная, по справочному курсу ЦБ РФ. Она не участвует в фильтре цены и статистике.'));
+    else if(item.hint)content.append(node('p','Разрядность цены неясна. Это предположение. Уточните цену у продавца. Оценка не участвует в фильтре цены и статистике.'));
     if(item.prices?.length>1)content.append(node('p','В посте несколько сумм. Проверьте их в тексте. В медиану они не включены.'));
     if(item.split)content.append(node('p',item.line));
     if(item.split)content.append(node('p','Фото относятся ко всему посту. Продавец перечислил несколько товаров.'));
@@ -1091,6 +1107,10 @@ export function createMarket(client,busy){
     $('sub-label').hidden=value('kind')!=='Жильё';
     if($('sub-label').hidden)$('subtype').value='';
     const f=filters();
+    const low=budget(f.low),high=budget(f.high);
+    $('low').setAttribute('aria-invalid',String(Number.isNaN(low)));
+    $('high').setAttribute('aria-invalid',String(Number.isNaN(high)));
+    const inverted=low>0&&high>0&&low>high;
     $('refine').classList.toggle('has-filter',!!(f.low||f.high||f.area||f.engine||f.subtype||f.pics||f.period!=='30'||f.deal&&f.deal!=='Продажа'||$('include-closed').checked||$('hide-read').checked));
     const favorites=rows.filter(r=>saved.has(r.key));
     $('favorites-label').textContent=favorites.length?String(groupedCards(favorites).length):'';
@@ -1111,7 +1131,8 @@ export function createMarket(client,busy){
     pageCards=groupedCards(visible);
     pageFilters=f;shownCards=0;
     $('tiles').replaceChildren();$('count').textContent=pageCards.length.toLocaleString('ru-RU');
-    if(!visible.length)$('tiles').append(node('p',recent?'Здесь появятся просмотренные объявления из выбранных групп.':f.likes?'В выбранных группах нет избранных объявлений. Нажмите ♡ на карточке, чтобы сохранить её.':'Нет объявлений. Проверьте группы или сбросьте фильтры.'));
+    if(!visible.length&&inverted)$('tiles').append(node('p','Нижняя граница цены больше верхней. Поменяйте значения местами.'));
+    else if(!visible.length)$('tiles').append(node('p',recent?'Здесь появятся просмотренные объявления из выбранных групп.':f.likes?'В выбранных группах нет избранных объявлений. Нажмите ♡ на карточке, чтобы сохранить её.':'Нет объявлений. Проверьте группы или сбросьте фильтры.'));
     $('filters-show').textContent='Показать · '+pageCards.length;
     appendCards();
   }
@@ -1179,7 +1200,7 @@ export function createMarket(client,busy){
     for(const c of $('choices').querySelectorAll('input'))if(wanted.has(c.value))c.checked=true;
     filterGroups();persist();tab('market');$('sources').open=true;
     $('info').textContent='Группы отмечены. Нажмите «Обновить объявления», чтобы загрузить сообщения.';
-    $('sync').focus();
+    $('quick-ads').focus();
     return true;
   }
   function directoryStats(){

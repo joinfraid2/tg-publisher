@@ -15,6 +15,13 @@ async function read(i){
   }
 }
 module.exports=async function buildVision(output){
+  // Development builds without network access. Never use for publication:
+  // the stub answers every request with "not recognized".
+  if(process.env.TGMA_SKIP_VISION==='1'){
+    console.warn('TGMA_SKIP_VISION=1: photo recognition is disabled in this build.');
+    fs.writeFileSync(path.join(output,'vision.js'),"self.onmessage=()=>self.postMessage({label:null,index:-1,confidence:0});\n");
+    return;
+  }
   const shards=[];
   for(let i=1;i<=55;i+=8){
     shards.push(...await Promise.all(Array.from({length:Math.min(8,56-i)},(_,j)=>read(i+j))));
@@ -22,5 +29,5 @@ module.exports=async function buildVision(output){
   if(crypto.createHash('sha256').update(Buffer.concat(shards)).digest('hex')!==digest)throw Error('MobileNet checksum mismatch');
   const model=JSON.stringify(shards.map(b=>b.toString('base64')));
   const code=fs.readFileSync(path.join(__dirname,'vision-worker.js'),'utf8');
-  fs.writeFileSync(path.join(output,'vision-18.js'),'const encoded='+model+';\n'+code);
+  fs.writeFileSync(path.join(output,'vision.js'),'const encoded='+model+';\n'+code);
 };

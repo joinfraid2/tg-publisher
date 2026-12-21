@@ -43,10 +43,33 @@ export async function preparePhoto(file) {
   return file;
 }
 
+// Items are either uploaded files or photos Telegram already stores.
+// Reusing stored photos avoids re-processing and does not depend on how long
+// Telegram keeps uploaded file parts during a long queue.
+export function inputMedia(item) {
+  return item instanceof Api.Photo
+    ? new Api.InputMediaPhoto({ id: new Api.InputPhoto({ id: item.id, accessHash: item.accessHash, fileReference: item.fileReference }) })
+    : new Api.InputMediaUploadedPhoto({ file: item });
+}
+
+// Photos of the sent message or album, in the order they were attached.
+export function sentPhotos(response) {
+  const updates = response?.updates ?? (response?.update ? [response.update] : []);
+  return updates.map(update => update.message)
+    .filter(message => message?.media?.photo instanceof Api.Photo)
+    .sort((a, b) => a.id - b.id)
+    .map(message => message.media.photo);
+}
+
+// Errors that mean the reused or uploaded media was rejected before sending.
+export function staleMedia(error) {
+  return /^(FILE_REFERENCE_(?:EXPIRED|INVALID)|FILE_REFERENCE_\d+_EXPIRED|MEDIA_EMPTY|PHOTO_INVALID|FILE_ID_INVALID|FILE_PART_\d+_MISSING|FILE_PARTS_INVALID)$/.test(error?.errorMessage ?? "");
+}
+
 export async function sendPost(client, group, body, uploads, scheduleDate) {
   const options = { peer: group.peer, scheduleDate };
   if (group.supergroup) options.sendAs = new Api.InputPeerSelf();
-  const media = file => new Api.InputMediaUploadedPhoto({ file });
+  const media = inputMedia;
   if (uploads.length < 2) {
     const args = { ...options, message: body, randomId: generateRandomLong() };
     return client.invoke(uploads.length
@@ -55,9 +78,8 @@ export async function sendPost(client, group, body, uploads, scheduleDate) {
   }
   const items = [];
   for (const file of uploads) {
-    const response = await client.invoke(new Api.messages.UploadMedia({ peer: group.peer, media: media(file) }),
-      undefined, sendOptions);
-    const photo = response.photo;
+    const photo = file instanceof Api.Photo ? file : (await client.invoke(
+      new Api.messages.UploadMedia({ peer: group.peer, media: media(file) }), undefined, sendOptions)).photo;
     if (!(photo instanceof Api.Photo)) throw new Error("Telegram did not return an album photo");
     items.push(new Api.InputSingleMedia({
       media: new Api.InputMediaPhoto({
