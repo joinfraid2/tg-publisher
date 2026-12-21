@@ -267,8 +267,8 @@ export function createMarket(client,busy){
     if(r.deal==='Бесплатно')return 'Бесплатно';
     if(r.prices?.length>1)return r.prices.map(n=>n>=1e6&&n%10000===0?String(n/1e6).replace('.',',')+' млн ₫':money(n)).join(' · ');
     if(r.rental)return r.cost?money(r.cost)+' / мес.':'Аренда не уточнена';
-    if(r.tinyBike)return 'Цена требует уточнения';
     if(r.hint)return '≈ '+(r.hint.value>=20000000&&r.hint.raw.endsWith('00')?money(r.hint.value/10)+' или ':'')+money(r.hint.value)+' (в тексте «'+r.hint.raw+'»)';
+    if(r.tinyBike)return 'Цена требует уточнения';
     return money(r.cost);
   }
   function describeItem(r){
@@ -968,7 +968,7 @@ export function createMarket(client,busy){
     const description=node('p',item.text,'seller-text'),source=node('small',item.source,'seller-source');
     if(mobile.matches)content.append(description,source);
     inspect(item,content,frame);
-    if(item.hint)content.append(node('p','Валюта и разрядность не указаны. Это предположение. Уточните цену у продавца. Оценка не участвует в фильтре цены и статистике.'));
+    if(item.hint)content.append(node('p','Разрядность цены неясна. Это предположение. Уточните цену у продавца. Оценка не участвует в фильтре цены и статистике.'));
     if(item.prices?.length>1)content.append(node('p','В посте несколько сумм. Проверьте их в тексте. В медиану они не включены.'));
     if(item.split)content.append(node('p',item.line));
     if(item.split)content.append(node('p','Фото относятся ко всему посту. Продавец перечислил несколько товаров.'));
