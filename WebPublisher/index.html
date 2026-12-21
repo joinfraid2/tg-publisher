@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.18.1</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
+  <title>TG Market Assistant 1.19</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
@@ -143,7 +143,7 @@
 <div class="results-bar"><h1 id="heading">Объявления</h1><span id="count"></span>
 <select id="sort" aria-label="Сортировка"><option>Сначала новые</option><option>Сначала дешевле</option><option>Сначала дороже</option></select>
 <div class="switch"><button id="grid" aria-label="Плитка" data-icon="grid" aria-pressed="true"></button><button id="list" aria-label="Список" data-icon="list" aria-pressed="false"></button></div></div>
-<div id="tiles"></div><button id="more" hidden>Ещё объявления</button></div>
+<div id="tiles"></div><button id="more" type="button" hidden>Показать ещё</button></div>
 </section>
 <dialog id="price-dialog" aria-labelledby="price-title">
 <form id="price-form">

@@ -590,3 +590,11 @@ body:has(dialog[open]){overflow:hidden}
 .post-position[aria-current=true]{border-color:#458aff;background:#1c3458}
 .post-positions label{padding:2px 8px}
 @media(max-width:620px){.post-positions .post-position{align-items:flex-start;flex-direction:column;gap:4px}}
+
+.fx-price{cursor:help;text-decoration:underline dotted #779bc780;text-underline-offset:4px}
+.currency-tooltip{position:fixed;inset:auto;margin:0;z-index:9999;width:max-content;max-width:calc(100vw - 16px);padding:11px 14px;border:1px solid #3c5f91;border-radius:10px;background:#14243c;color:#eaf3ff;box-shadow:0 10px 30px #020813b0;pointer-events:none;font:13px/1.4 Inter,sans-serif;overflow-wrap:anywhere}
+.currency-tooltip small{display:block;color:#b0c6e3;font-size:12px;white-space:normal}
+.currency-tooltip .currency-caption{color:#9dc8ff;margin-bottom:4px}
+.currency-amounts{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin:2px 0 5px}
+.currency-amounts b{font-size:17px;color:white;font-variant-numeric:tabular-nums}
+.currency-tooltip .currency-source{border-top:1px solid #344965;margin-top:8px;padding-top:6px}

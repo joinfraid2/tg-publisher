@@ -24,7 +24,7 @@ module.exports = {
         compiler.hooks.afterEmit.tapPromise("Vision", () => require("./vision-build.cjs")(output));
         compiler.hooks.afterEmit.tap("StaticFiles", () => {
           fs.cpSync(path.resolve(__dirname, "fonts"), path.join(output, "fonts"), {recursive:true});
-          for (const name of ["index.html", "style.css", "icon.svg"]) {
+          for (const name of ["index.html", "style.css", "icon.svg", "rates.json"]) {
             fs.copyFileSync(path.resolve(__dirname, name), path.join(output, name));
           }
         });
