@@ -282,7 +282,7 @@ export function createMarket(client,busy){
     if(r.deal==='Бесплатно')return 'Бесплатно';
     if(r.prices?.length>1)return r.prices.map(n=>n>=1e6&&n%10000===0?String(n/1e6).replace('.',',')+' млн ₫':money(n)).join(' · ')+(r.daily?' / день':'');
     if(r.rental)return r.cost?money(r.cost)+' / мес.':'Аренда не уточнена';
-    if(r.hint)return '≈ '+(r.hint.value>=20000000&&r.hint.raw.endsWith('00')?money(r.hint.value/10)+' или ':'')+money(r.hint.value)+' (в тексте «'+r.hint.raw+'»)';
+    if(r.hint)return '≈ '+(!r.hint.localThousands&&r.hint.value>=20000000&&r.hint.raw.endsWith('00')?money(r.hint.value/10)+' или ':'')+money(r.hint.value)+' (в тексте «'+r.hint.raw+'»)';
     if(r.tinyBike)return 'Цена требует уточнения';
     return (r.daily&&r.cost&&r.manualPrice===undefined&&/(?:^|[^а-я])от\s*\d/i.test(r.line)?'от ':'')+money(r.cost)+(r.daily&&r.cost?' / день':'');
   }

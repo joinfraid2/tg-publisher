@@ -143,3 +143,36 @@ test('unmarked decimal bike shorthand is an estimate and cannot distort stats',(
  assert.equal(price('Диван 2🍋'),2000000);
  assert.equal(price('Сдам студию 8 мил донг в месяц'),8000000);
 });
+
+test('local million notation, irregular groups, and current price vs reference cost',()=>{
+ for(const [text,cost] of [
+  ['Продам мотоцикл 200 кубов\nЦена: 30М VND (Любая валюта)',30000000],
+  ['Продам электробайк 6,0 млн в отличном состоянии!аренда 1млн месяц',6000000],
+  ['Продам пылесос. Куплен в этом году за 13,5млн, отдам за 9млн.',9000000],
+  ['Продам камеру 4K CMOS\nПодходит для записи видео в 4К\nОтдаю за 3.000.000 d, лежит без дела',3000000],
+  ['Продам iPad 5-го поколения\nЦена: 2200.000 VND (торг)',2200000],
+  ['Продам смартфон\nНовая глобальная версия в магазинах стоит 27–30 млн ₫\nЦена: 21 000 000 ₫, торг',21000000],
+  ['Продам скутер 50cc\n🍋‍🟩15.5 vnd, можно рублями',15500000]
+ ]){
+   const r=one(text);assert.equal(r?.cost,cost,text);
+ }
+ assert.equal(price('Длина 30м'),null);
+ assert.equal(price('Куплен в этом году за 13,5млн'),null);
+ assert.equal(one('Продам байк\nВозможна аренда\nАренда 1млн месяц').cost,null);
+});
+test('omitted thousands are estimates only in the observed contexts',()=>{
+ for(const [text,cat,value] of [
+  ['Продам байк 110cc\nЦена 10 300 vnd.','Мототранспорт',10300000],
+  ['🕯️Предновогодняя лекция\n💰200 донгов\nДом Культуры','Прочее',200000],
+  ['Домашний зал\nСиловой комплекс, турник и брусья\n💰900 донгов','Спорт',900000],
+  ['Продам Honda Airblade 2011, за 10.5, лучше рублями. Торг.','Мототранспорт',10500000]
+ ]){
+   const r=one(text);assert.equal(r.cat,cat,text);assert.equal(r.cost,null,text);assert.equal(r.hint?.value,value,text);
+   assert.equal(stats([r]).n,0);
+ }
+ for(const [text,n] of [['Кастрюля 💰200 донгов',200],['Продам чайник цена 900 донгов',900],['Продам стол 10 300 VND',10300]]){
+   assert.equal(one(text).cost,n,text);assert.equal(one(text).hint,null,text);
+ }
+ const unknown=one('Продаётся скутер 50сс. Возможна аренда скутера.\nПробег: 9к');
+ assert.equal(unknown.cost,null);assert.equal(unknown.hint,null);
+});

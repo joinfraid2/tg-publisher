@@ -94,7 +94,7 @@ export function groupedCards(records){
 // Reparse cached posts locally once. Exact text keeps its original
 // item key and history; collapsed fragments keep aliases for favorites.
 export function reparseCached(feed){
-  if(feed.parserRevision===2)return feed.items;
+  if(feed.parserRevision===3)return feed.items;
   const items=[];
   for(const old of groupedCards(feed.items)){
     const first=old[0];
@@ -114,12 +114,12 @@ export function reparseCached(feed){
         (bikeIdentity(r)&&bikeIdentity(r)===bikeIdentity(item)||
           parsed.length===1&&bikeIdentity(item)&&!r.cost|| 
           parsed.length===1&&bikeIdentity(item)&&r.cost===item.cost));
-      item.legacyPriceRefs=compatible.map(r=>({key:r.key,line:r.line}));
+      item.legacyPriceRefs=[...(exact?.legacyPriceRefs||[]),...compatible.map(r=>({key:r.key,line:r.line}))];
       if(old.length===1&&!first.split&&parsed.length===1&&first.closed)item.closed=first.closed;
       items.push(item);
     }
   }
-  feed.parserRevision=2;
+  feed.parserRevision=3;
   return items;
 }
 export function loadMode(old,depth,full,background=false){
@@ -192,6 +192,6 @@ export async function fetchFeed(api,g,old,depth,full,check,background=false){
     }
   }
   const reason=boundary?'граница 30 дней':read===depth?'достигнут лимит':minId?'новых больше нет':'конец доступной истории';
-  return {cursor,items,parserRevision:2,read,mode,reason,parsed:items.length-retained,
+  return {cursor,items,parserRevision:3,read,mode,reason,parsed:items.length-retained,
     depth:minId?old.depth:depth,more:Boolean(minId&&read===depth)};
 }
