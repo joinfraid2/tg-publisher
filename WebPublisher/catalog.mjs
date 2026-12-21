@@ -1,3 +1,4 @@
+import {bikeModels} from './listing-model.mjs';
 import {engineBand} from './engine.mjs';
 import {search,saleMark} from './insights.mjs';
 import {parse,pricePattern,priceText} from './pricing.mjs';
@@ -26,27 +27,100 @@ function same(a,b){
   const x=new Set(a),y=new Set(b);
   return [...x].filter(w=>y.has(w)).length/Math.max(x.size,y.size)>=.82;
 }
+function bikeIdentity(r){
+  if(r.autoCat!=='Мототранспорт')return '';
+  const models=bikeModels(r.line);
+  return models.length===1?models[0]:'';
+}
+function sharedPhoto(a,b){
+  const ids=new Set(a.photoRefs||[]);
+  return !!b.photoRefs?.some(id=>ids.has(id));
+}
+function bikeDuplicate(a,b,x,y){
+  const model=bikeIdentity(a);
+  if(!model||model!==bikeIdentity(b)||a.pid===b.pid||a.author===a.gid||b.author===b.gid)return false;
+  if(a.cc&&b.cc&&a.cc!==b.cc)return false;
+  const years=r=>new Set(r.line.match(/\b(?:19[89]\d|20[0-2]\d)\b/g)||[]);
+  const ay=years(a),by=years(b);
+  if(ay.size&&by.size&&![...ay].some(n=>by.has(n)))return false;
+  if(sharedPhoto(a,b))return true;
+  // Old caches do not contain Telegram photo identities. Require both the
+  // same price and a substantial common description before merging.
+  if(!a.cost||a.cost!==b.cost)return false;
+  const u=new Set(x.filter(w=>w.length>=4&&!/\d/.test(w))),v=new Set(y.filter(w=>w.length>=4&&!/\d/.test(w)));
+  const common=[...u].filter(w=>v.has(w)).length;
+  return common>=4&&common/Math.min(u.size,v.size)>=.85;
+}
 export function combine(records){
-  const buckets=new Map(), hits=[];
+  const buckets=new Map(),hits=[];
   for(const item of [...records].sort((a,b)=>a.date-b.date||a.mid-b.mid)){
     const words=signature(item);
-    const k=JSON.stringify([item.author,item.autoCat,item.autoDeal,words[0]||item.key]);
+    const k=JSON.stringify([item.author,item.autoCat,item.autoDeal]);
     if(!buckets.has(k))buckets.set(k,[]);
     const group=buckets.get(k);
-    let hit=group.find(x=>x.item.key===item.key||(
-      x.item.pid!==item.pid&&(words.length>1||x.item.cost===item.cost)&&same(x.words,words)&&
-      (x.item.area===item.area||[item.area,x.item.area].includes('Район не указан'))));
+    let hit=group.find(x=>x.aliases.has(item.key)||(
+      x.item.pid!==item.pid&&
+      (words.length>1||x.item.cost===item.cost)&&
+      (x.item.area===item.area||[item.area,x.item.area].includes('Район не указан'))&&
+      (same(x.words,words)||bikeDuplicate(x.item,item,x.words,words))));
     if(!hit){
-      hit={words,key:item.key,history:[],item,aliases:[]};
+      hit={words,key:item.key,history:[],item,aliases:new Set()};
       group.push(hit);hits.push(hit);
     }
-    hit.aliases.push(item.key);
-    hit.item=item;
+    hit.aliases.add(item.key);
+    for(const k of item.legacyKeys||[])hit.aliases.add(k);
+    // Prefer the standalone ad when it has the same current price.
+    // A newer multi-item post still supplies a changed price.
+    if(hit.item.cost!==item.cost||hit.item.split||!item.split){
+      hit.item=item;hit.words=words;
+    }
     for(const entry of [...(item.previous||[]),{cost:item.cost,date:item.priceDate||item.date}]){
       if(entry.cost&&hit.history.at(-1)?.cost!==entry.cost)hit.history.push(entry);
     }
   }
-  return hits.map(h=>({...h.item,key:h.key,aliases:h.aliases,history:h.history.slice(-20)}));
+  return hits.map(h=>({...h.item,key:h.key,aliases:[...h.aliases],history:h.history.slice(-20)}));
+}
+// Keep per-product records for filtering and pricing, but show one card
+// for a post even if several products match the current query.
+export function groupedCards(records){
+  const cards=new Map();
+  for(const r of records){
+    const k=r.pid||r.key;
+    if(!cards.has(k))cards.set(k,[]);
+    cards.get(k).push(r);
+  }
+  return [...cards.values()];
+}
+// Reparse cached posts locally once. Exact text keeps its original
+// item key and history; collapsed fragments keep aliases for favorites.
+export function reparseCached(feed){
+  if(feed.parserRevision===2)return feed.items;
+  const items=[];
+  for(const old of groupedCards(feed.items)){
+    const first=old[0];
+    if(!first.text||old.some(r=>r.text!==first.text)){items.push(...old);continue}
+    const {pid,gid,mid,photos,photoRefs,source,text,date,forwarded,author,priceDate,link}=first;
+    const parsed=parse({pid,gid,mid,photos,photoRefs,source,text,date,forwarded,author,priceDate,link});
+    if(!parsed.length){items.push(...old);continue}
+    for(const item of parsed){
+      const exact=old.find(r=>r.line===item.line);
+      const matching=old.filter(r=>r.line===item.line||
+        (bikeIdentity(item)&&bikeIdentity(r)===bikeIdentity(item))||parsed.length===1);
+      item.legacyKeys=[...new Set(matching.flatMap(r=>[r.key,...(r.legacyKeys||[])]))];
+      if(exact){item.key=exact.key;item.previous=exact.previous||[]}
+      // Only carry prior text-specific overrides when the cached original
+      // caption itself is unchanged and the fragment belongs to this item.
+      const compatible=matching.filter(r=>r.line!==item.line&&
+        (bikeIdentity(r)&&bikeIdentity(r)===bikeIdentity(item)||
+          parsed.length===1&&bikeIdentity(item)&&!r.cost|| 
+          parsed.length===1&&bikeIdentity(item)&&r.cost===item.cost));
+      item.legacyPriceRefs=compatible.map(r=>({key:r.key,line:r.line}));
+      if(old.length===1&&!first.split&&parsed.length===1&&first.closed)item.closed=first.closed;
+      items.push(item);
+    }
+  }
+  feed.parserRevision=2;
+  return items;
 }
 export function loadMode(old,depth,full,background=false){
   if(full)return 'Перечитывание';
@@ -88,9 +162,9 @@ export async function fetchFeed(api,g,old,depth,full,check,background=false){
     if(m.date*1000<Date.now()-ageLimit){if(minId)continue;boundary=true;break}
     if(m.noforwards)continue;
     const id=m.groupedId?'a'+String(m.groupedId):'m'+m.id;
-    if(!albums.has(id))albums.set(id,{pid:g.id+':'+id,gid:g.id,mid:m.id,photos:[],source:g.title,text:'',date:m.date*1000,forwarded:Boolean(m.fwdFrom),author:m.senderId?.toString()||g.id});
+    if(!albums.has(id))albums.set(id,{pid:g.id+':'+id,gid:g.id,mid:m.id,photos:[],photoRefs:[],source:g.title,text:'',date:m.date*1000,forwarded:Boolean(m.fwdFrom),author:m.senderId?.toString()||g.id});
     const p=albums.get(id);
-    if(m.photo)p.photos.push(m.id);
+    if(m.photo){p.photos.push(m.id);if(m.photo.id!=null)p.photoRefs.push(String(m.photo.id));}
     if(m.message){
       p.mid=m.id;p.text=m.message;p.forwarded=Boolean(m.fwdFrom);p.author=m.senderId?.toString()||g.id;p.date=m.date*1000;p.priceDate=(m.editDate||m.date)*1000;
       p.link=g.supergroup?'https://t.me/c/'+g.raw.slice(1)+'/'+m.id:null;
@@ -98,7 +172,7 @@ export async function fetchFeed(api,g,old,depth,full,check,background=false){
   }
   const previous=new Map((old?.items||[]).map(r=>[r.pid+'#'+r.index,r]));
   const retainOlder=mode==='Проверка глубины'&&read===depth&&!boundary;
-  const items=[...previous.values()].filter(r=>(minId||retainOlder&&r.mid<oldest)&&r.date>Date.now()-ageLimit);
+  const items=[...previous.values()].filter(r=>!albums.has(r.pid.slice(g.id.length+1))&&(minId||retainOlder&&r.mid<oldest)&&r.date>Date.now()-ageLimit);
   const retained=items.length;
   for(const post of albums.values()){
     post.photos.sort((a,b)=>a-b);
@@ -118,6 +192,6 @@ export async function fetchFeed(api,g,old,depth,full,check,background=false){
     }
   }
   const reason=boundary?'граница 30 дней':read===depth?'достигнут лимит':minId?'новых больше нет':'конец доступной истории';
-  return {cursor,items,read,mode,reason,parsed:items.length-retained,
+  return {cursor,items,parserRevision:2,read,mode,reason,parsed:items.length-retained,
     depth:minId?old.depth:depth,more:Boolean(minId&&read===depth)};
 }

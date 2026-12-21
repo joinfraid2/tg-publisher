@@ -71,3 +71,42 @@ test('bike shorthand stays separate from confirmed prices',()=>{
  }
  assert.equal(post('Продам байк\n1,5 млн')[0].cost,1500000);
 });
+
+import {groupedCards,reparseCached} from './catalog.mjs';
+test('repeated header price stays one bike, multi-bike post one visible card',()=>{
+ const lead='Продам Honda Lead 110 — 6 800 000 VND\nСеребристый автомат, 108 см³. Свежее ТО\nЦена 6,8 млн';
+ const single=post(lead);
+ assert.equal(single.length,1);assert.equal(single[0].cost,6800000);
+ const twice=post('Продам два байка\nHonda Lead 110 — 6.8 млн\nСеребристый автомат, свежее ТО\nЦена 6.8 млн\nViệt Thái Sirus VT 50cc — 8 млн\nЧерный с красным, полуавтомат 50cc\nЦена 8 млн',2);
+ assert.deepEqual(twice.map(r=>r.cost),[6800000,8000000]);
+ assert.equal(groupedCards(twice).length,1);
+ assert.equal(twice.filter(r=>match(r,{term:'sirus'})).length,1);
+});
+test('motor rental price list is one card and excluded from sale statistics',()=>{
+ const rows=post('БАЙКИ С ПРАВАМИ\nSYM Pritti 50cc — от 100 000 VND/день\nHonda Airblade — от 76 000 VND/день\nHonda Lead — от 83 000 VND/день\nYamaha NVX 155 — от 200 000 VND/день');
+ assert.equal(rows.length,4);assert.equal(groupedCards(rows).length,1);
+ assert.ok(rows.every(r=>r.deal==='Аренда'&&r.daily));
+ assert.equal(stats(rows).n,0);
+ assert.equal(rows.filter(r=>match(r,{deal:'Продажа'})).length,0);
+});
+test('same seller, shared Telegram photo and model merge, distinct bikes survive',()=>{
+ const single=post('Продам Honda Lead 110 — 6.8 млн',1);
+ const duo=post('Продам два байка\nHonda Lead 110 6.8 млн\nYamaha Sirius 50cc 8 млн',2);
+ const different=post('Honda Lead 125 6.8 млн',3);
+ const other=post('Honda Lead 110 6.8 млн',4,'B');
+ for(const r of [...single,...duo,...different,...other])r.photoRefs=['photo1','photo2'];
+ const merged=combine([...single,...duo,...different,...other]);
+ assert.equal(merged.length,4);
+ assert.equal(merged.filter(r=>r.author==='A'&&r.title.includes('Lead 110')).length,1);
+ assert.equal(merged.find(r=>r.title.includes('Lead 110')&&r.author==='A').aliases.length,2);
+ assert.equal(combine([...post('Honda Lead 110 2019 6.8 млн'),...post('Honda Lead 110 2020 6.8 млн',2)]).length,2);
+});
+test('reparse legacy split listing locally and retain favorite keys',()=>{
+ const text='Продам Honda Lead 110 — 6 800 000 VND\nСеребристый автомат, свежее ТО\nЦена 6.8 млн';
+ const old=post(text)[0];
+ const feed={items:[{...old,split:true,line:'Honda Lead 110 — 6 800 000 VND',key:'legacy1'},
+ { ...old,split:true,line:'Серебристый автомат, свежее ТО\nЦена 6.8 млн',key:'legacy2'}]};
+ feed.items=reparseCached(feed);
+ assert.equal(feed.items.length,1);
+ assert.deepEqual(new Set(combine(feed.items)[0].aliases),new Set([feed.items[0].key,'legacy1','legacy2']));
+});

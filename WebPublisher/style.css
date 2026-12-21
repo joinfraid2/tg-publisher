@@ -580,3 +580,13 @@ body:has(dialog[open]){overflow:hidden}
   .ad-gallery img{animation:reveal-photo .16s ease-out}
   @keyframes reveal-photo{from{opacity:.55}to{opacity:1}}
 }
+
+.post-count{color:#8ec1ff!important;font-weight:600}
+.post-positions{display:grid;gap:8px;margin:16px 0}
+.post-positions h3{margin:0 0 4px}
+.post-positions .post-position{display:flex;gap:12px;align-items:center;text-align:left;justify-content:space-between;min-width:0;background:#14243c}
+.post-position span{overflow-wrap:anywhere;min-width:0}
+.post-position strong{flex-shrink:0;color:#a7d1ff}
+.post-position[aria-current=true]{border-color:#458aff;background:#1c3458}
+.post-positions label{padding:2px 8px}
+@media(max-width:620px){.post-positions .post-position{align-items:flex-start;flex-direction:column;gap:4px}}
