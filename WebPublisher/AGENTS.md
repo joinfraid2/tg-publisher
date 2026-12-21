@@ -21,6 +21,12 @@ must preserve these boundaries.
   Other projects under the same GitHub Pages origin share that boundary.
   The form's top-level check is a client-side safeguard. The frame-ancestors
   directive needs an HTTP response header and does not work in a CSP meta tag.
+  Keep `_headers` (copied to `dist/`) in sync with the CSP meta tag when adding
+  hosts or features; it supplies frame-ancestors, X-Frame-Options and related headers.
+- Sign-out must clear local state and the saved encrypted login even when
+  Telegram cannot be reached. Treat AUTH_KEY_UNREGISTERED, SESSION_REVOKED and
+  similar codes as a lost session: delete the saved copy and return to sign-in.
+- Never publish a build made with `TGMA_SKIP_VISION=1`.
 
 References: [defensive CI review checklist](https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/main/skills/implementing-devsecops-security-scanning/SKILL.md),
 [OWASP browser storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html),

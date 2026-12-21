@@ -75,7 +75,7 @@ export function setupDirectory({session,refresh,add,save}){
     $('dir-actions').hidden=$('dir-refresh').hidden=!logged;
     $('dir-pick').disabled=working||!result.some(canUse);
     $('dir-refresh').disabled=working;
-    $('dir-help').textContent=logged?'После вступления в Telegram нажмите «Обновить мои группы». Отметьте доступные чаты. Для Publisher доступны только отмеченные в каталоге площадки частных объявлений. Перед публикацией проверьте правила.':
+    $('dir-help').textContent=logged?'После вступления в Telegram нажмите «Обновить группы». Отметьте доступные чаты. Для Publisher доступны только отмеченные в каталоге площадки частных объявлений. Перед публикацией проверьте правила.':
       'Откройте подходящие чаты и вступите в них в Telegram. Затем войдите в приложение и вернитесь сюда, чтобы добавить группы в Finder.';
     for(const e of result){
       const g=e.group,card=element('article',''),heading=element('label',''),name=element('strong',e.title);

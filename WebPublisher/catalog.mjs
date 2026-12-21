@@ -7,12 +7,25 @@ export const ageLimit=30*86400000;
 export function blank(){
   return {feeds:{}, ids:[], saved:[], seen:[], filters:{}, watches:[], inbox:[], interval:'15', lastSync:0, depth:'300', folder:''};
 }
+// Budget input: "5 млн", "5m", "5tr", "500k", "5 000 000" or a short number
+// such as "5" or "5,5", which is read as millions of dong.
+export function budget(value){
+  let s=String(value??'').toLowerCase().replace(/[\s\u00a0]/g,'').replace(/₫|đ|vnd|донг(?:ов|а)?$/g,'');
+  if(!s)return 0;
+  if(/^\d{1,3}(?:[.,]\d{3})+$/.test(s))return Number(s.replace(/[.,]/g,''));
+  const m=s.replace(',','.').match(/^(\d+(?:\.\d+)?)(млн|mln|m|м|tr|лям|k|к|тыс|т)?$/);
+  if(!m)return NaN;
+  const n=Number(m[1]);
+  if(m[2])return Math.round(n*(/^(млн|mln|m|м|tr|лям)$/.test(m[2])?1e6:1e3));
+  return Math.round(n<1000?n*1e6:n);
+}
 export function match(r,f){
   const q=(f.term||'').trim().toLowerCase();
+  const low=budget(f.low)||0,high=budget(f.high)||0;
   return (!f.engine||(r.cat==='Мототранспорт'&&engineBand(r.cc)===f.engine))&&
     (!f.subtype||r.subtype===f.subtype)&&(!q||search(r,q))&&
     (!f.kind||f.kind===r.cat)&&(!f.area||f.area===r.area)&&(f.kind==='Жильё'||!f.deal||f.deal===r.deal)&&
-    ((!Number(f.low)&&!Number(f.high))||(r.prices?.length?r.prices:[r.cost]).some(n=>n!=null&&n>=Number(f.low||0)&&(!Number(f.high)||n<=Number(f.high))))&&
+    ((!low&&!high)||(r.prices?.length?r.prices:[r.cost]).some(n=>n!=null&&n>=low&&(!high||n<=high)))&&
     Date.now()-r.date<=Number(f.period||30)*86400000&&(!f.pics||r.photos?.length);
 }
 function signature(r){
@@ -94,7 +107,7 @@ export function groupedCards(records){
 // Reparse cached posts locally once. Exact text keeps its original
 // item key and history; collapsed fragments keep aliases for favorites.
 export function reparseCached(feed){
-  if(feed.parserRevision===3)return feed.items;
+  if(feed.parserRevision===4)return feed.items;
   const items=[];
   for(const old of groupedCards(feed.items)){
     const first=old[0];
@@ -119,7 +132,7 @@ export function reparseCached(feed){
       items.push(item);
     }
   }
-  feed.parserRevision=3;
+  feed.parserRevision=4;
   return items;
 }
 export function loadMode(old,depth,full,background=false){
@@ -167,7 +180,8 @@ export async function fetchFeed(api,g,old,depth,full,check,background=false){
     if(m.photo){p.photos.push(m.id);if(m.photo.id!=null)p.photoRefs.push(String(m.photo.id));}
     if(m.message){
       p.mid=m.id;p.text=m.message;p.forwarded=Boolean(m.fwdFrom);p.author=m.senderId?.toString()||g.id;p.date=m.date*1000;p.priceDate=(m.editDate||m.date)*1000;
-      p.link=g.supergroup?'https://t.me/c/'+g.raw.slice(1)+'/'+m.id:null;
+      // A public @address opens for anyone; t.me/c links work only for members.
+      p.link=g.names?.[0]?'https://t.me/'+g.names[0]+'/'+m.id:g.supergroup?'https://t.me/c/'+g.raw.slice(1)+'/'+m.id:null;
     }
   }
   const previous=new Map((old?.items||[]).map(r=>[r.pid+'#'+r.index,r]));
@@ -192,6 +206,6 @@ export async function fetchFeed(api,g,old,depth,full,check,background=false){
     }
   }
   const reason=boundary?'граница 30 дней':read===depth?'достигнут лимит':minId?'новых больше нет':'конец доступной истории';
-  return {cursor,items,parserRevision:3,read,mode,reason,parsed:items.length-retained,
+  return {cursor,items,parserRevision:4,read,mode,reason,parsed:items.length-retained,
     depth:minId?old.depth:depth,more:Boolean(minId&&read===depth)};
 }

@@ -64,3 +64,11 @@ test("text, photo and albums use the user's identity and Telegram's schedule", a
   assert(calls[6] instanceof Api.messages.EditMessage);
   assert.equal(calls[6].scheduleDate, date);
 });
+import { deleteAccount } from "./storage.mjs";
+test("deleteAccount removes only that account's records", async () => {
+  const range = [];
+  const tx = { objectStore: () => ({ delete: r => { range.push(r); setTimeout(() => tx.oncomplete()); } }) };
+  globalThis.IDBKeyRange = { bound: (a, b) => ({ a, b }) };
+  await deleteAccount({ transaction: () => tx }, "42");
+  assert.deepEqual(range, [{ a: "42:", b: "42:\uffff" }]);
+});

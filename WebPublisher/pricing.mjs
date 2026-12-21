@@ -1,3 +1,4 @@
+import {fallbackRates} from './rates.mjs';
 import {bikeModels} from './listing-model.mjs';
 import {engineSize} from './engine.mjs';
 import {saleMark} from './insights.mjs';
@@ -28,6 +29,10 @@ function category(line) {
 // Normalize currency spellings before pricing, rent classification and deduplication.
 export function priceText(text){
   return text.normalize('NFC').toLowerCase().replace(/[\u00a0\u202f\u2009]/g,' ')
+    // Slang: "8 лямов" is eight million. Latin "m" is a million only after a price cue,
+    // because "2m" or "2м" in a description is usually a length.
+    .replace(/(\d)[ \t]*(?:лям(?:а|ов|ы)?|lyam)(?!\p{L})/gu,'$1млн')
+    .replace(/((?<![a-zа-яё])(?:цена|за|💰)[ \t]*[:—-]?[ \t]*\d{1,3}(?:[.,]\d{1,2})?)[ \t]*m(?![a-zа-яё\d])/gu,'$1млн')
     .replace(/(\d)[ \t]*(?:млн\.?|миллион(?:а|ов)?|tr|triệu)[ \t]*(\d{3})(?=[ \t]*(?:$|[;!,\n]|торг|донг|внд|vn[dđ]|₫|đ|в месяц|\/мес))/gu,(_,a,b)=>a+b+'000₫')
     .replace(/(\d)[ \t]*tr(\d{1,3})(?!\d)/gu,(_,whole,part)=>whole+part.padEnd(6,'0')+'₫')
     .replace(/🍋(?:\u200d🟩)?\ufe0f?[ \t]*(\d+(?:[.,]\d{1,3})?)(?=[ \t]*(?:vnd|vnđ|внд|донг|₫|đ|$|[,!\n]))/gu,'$1млн')
@@ -81,7 +86,8 @@ function amounts(text) {
       if(n>0&&n*scale<1e13)nums.add(Math.round(n*scale));
     }
     // Bare VND amounts need an item, sale context or an explicit label.
-    const raw=line.trim().match(/(?<![\p{L}\d.,+])([1-9]\d{0,2}([., ])\d{3}(?:\2\d{3})?|[1-9]\d{4,7})(?:[ \t]*[,!.]?[ \t]*(?:торг(?: уместен)?|за штуку|\/мес(?:яц)?|в месяц|за месяц))?[.!]?$/u);
+    // Allow common trailing remarks such as "(торг)", "или обмен" or "срочно" after the amount.
+    const raw=line.trim().match(/(?<![\p{L}\d.,+])([1-9]\d{0,2}([., ])\d{3}(?:\2\d{3})?|[1-9]\d{4,7})(?:[ \t]*[,!.]?[ \t]*\(?[ \t]*(?:торг(?:[ \t]+(?:уместен|возможен|есть))?|без торга|(?:или[ \t]+)?обмен(?:[ \t]+возможен)?|срочно|за штуку|\/мес(?:яц)?|в месяц|за месяц)[ \t]*\)?)*[.!]?$/u);
     if(!raw||foreign.test(line))continue;
     const prefix=line.trim().slice(0,raw.index).trimEnd();
     const value=Number(raw[1].replace(/[ .,]/g,''));
@@ -192,6 +198,29 @@ function smallQuotedHint(text,cat,deal,cost){
   if(matches.length!==1)return null;
   return {raw:matches[0][1],value:cost*1000,localThousands:true};
 }
+// Prices quoted only in US dollars. The VND value is a display-only estimate
+// at the bundled reference rate and never enters filters or statistics.
+const usdPattern=/(?:\$[ \t]*(\d{1,3}(?:[ ,]\d{3})+|\d{1,7}(?:[.,]\d{1,2})?)|(?<![\d.,])(\d{1,3}(?:[ ,]\d{3})+|\d{1,7}(?:[.,]\d{1,2})?)[ \t]*(?:\$|usdt?|долл(?:ар(?:а|ов)?)?\.?|бакс(?:а|ов)?))(?![\p{L}\d])/gu;
+export function usdAmount(text){
+  const s=text.normalize('NFC').toLowerCase();
+  if(/€|₽|руб|евро|eur(?!\p{L})/u.test(s))return null;
+  const values=new Set();
+  for(const m of s.matchAll(usdPattern)){
+    const before=s.slice(0,m.index);
+    if(nonPrice.test(before)||referencePrice.test(before)||storePrice.test(before)||/(?:депозит|залог|deposit)[^\n]{0,12}$/u.test(before))continue;
+    const v=m[1]||m[2];
+    const n=Number(/^\d{1,3}(?:[ ,]\d{3})+$/.test(v)?v.replace(/[ ,]/g,''):v.replace(',','.'));
+    if(n>=5&&n<=1000000)values.add(n);
+  }
+  return values.size===1?[...values][0]:null;
+}
+function usdHint(text,cat,deal){
+  const usd=usdAmount(text);
+  // "9.5 usd" for a scooter is a typo for 9.5 million dong, not a dollar price.
+  if(!usd||(cat==='Мототранспорт'&&deal==='Продажа'&&usd<100))return null;
+  const m=text.match(/\$\s*[\d ,.]+|[\d ,.]*\d\s*(?:\$|usdt?|долл\S*|бакс\S*)/iu);
+  return {raw:(m?.[0]||usd+'$').trim(),value:Math.round(usd*fallbackRates.rubPerUsd/fallbackRates.rubPerVnd/1000)*1000,usd};
+}
 export function adjusted(item,fix={}){
   const cat=fix.cat||item.autoCat,deal=fix.deal||item.autoDeal;
   const housing=cat==='Жильё';
@@ -216,8 +245,10 @@ export function adjusted(item,fix={}){
   }
   const shorthand=smallQuotedHint(item.line,cat,deal,cost);
   if(shorthand){hint=shorthand;cost=null}
+  if(cost==null&&!prices.length&&!hint&&deal!=='Бесплатно')hint=usdHint(item.line,cat,deal);
+  const monthlyRate=deal==='Аренда'&&!housing&&!daily&&/месяц|\/\s*мес|в\s+мес|month|tháng/i.test(item.line);
   const cc=cat==='Мототранспорт'?engineSize(item.line):null;
-  return {...item,cat,deal,subtype,rental,daily,cost,prices,hint,tinyBike,cc,...parts,edited:cat!==item.autoCat||deal!==item.autoDeal};
+  return {...item,cat,deal,subtype,rental,daily,monthlyRate,cost,prices,hint,tinyBike,cc,...parts,edited:cat!==item.autoCat||deal!==item.autoDeal};
 }
 function splitBikes(lines){
   const blocks=[];

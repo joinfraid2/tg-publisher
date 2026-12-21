@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' wss://*.web.telegram.org; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.19</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' wss://*.web.telegram.org; worker-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>TG Market Assistant 1.20</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
@@ -15,11 +15,11 @@
   <p id="boot-status" class="boot-status" role="status" hidden></p>
   <main id="app" hidden inert>
     <header class="masthead">
-      <a class="brand" href="./" aria-label="TG Market Assistant"><img src="./icon.svg" width="38" height="38" alt="">TG Market Assistant</a>
+      <a class="brand" id="brand" href="./" aria-label="TG Market Assistant"><img src="./icon.svg" width="38" height="38" alt="">TG Market Assistant</a>
       <nav id="tabs" class="row tabs" hidden><button id="find-tab">Finder</button><button id="sell-tab">Publisher</button><button id="me-tab">Вход</button></nav><details class="extras"><summary>Помощь</summary><div><button id="dir-open">Каталог групп</button><button id="how">Как пользоваться</button><a class="secondary" href="https://github.com/joinfraid2/tg-publisher/releases/latest">Версия для Windows</a>
     </div></details></header>
     <aside id="load-box" hidden aria-label="Ход загрузки">
-      <div class="load-head"><b id="load-title" role="status"></b><button id="load-close" type="button"></button></div>
+      <div class="load-head"><b id="load-title" role="status"></b><span id="load-percent" class="load-percent" aria-hidden="true"></span><button id="load-close" type="button" hidden>Закрыть</button></div>
       <progress id="load-line" aria-labelledby="load-title"></progress>
       <div id="load-note"></div>
       <small id="load-hint"></small>
@@ -40,7 +40,7 @@
       <p id="dir-help" class="hint"></p>
       <div class="row dir-input"><label>Город<select id="dir-city"></select></label><label>Подборка<select id="dir-filter"><option value="">Все группы</option><option value="start">Для старта</option></select></label>
       <label>Поиск<input type="search" id="dir-search" placeholder="Название, тема или @адрес"></label></div>
-      <div class="row spread"><small id="dir-count"></small><button id="suggest-open">＋ Предложить группу</button><button id="dir-refresh">Обновить мои группы</button></div>
+      <div class="row spread"><small id="dir-count"></small><button id="suggest-open">＋ Предложить группу</button><button id="dir-refresh">Обновить группы</button></div>
       <div id="dir-actions" hidden><div class="row"><button id="dir-pick">Выбрать доступные в подборке</button><button id="dir-clear">Снять все</button></div>
       <div class="row"><button class="primary" id="dir-add">Добавить в Finder</button><button id="dir-save">Создать набор Publisher</button></div></div>
       <div role="status" id="dir-note"></div>
@@ -71,20 +71,20 @@
 <div class="results">
 <input id="likes" type="checkbox" hidden><span id="mode" hidden></span>
 <div class="city-bar"><label data-icon="pin"><select id="finder-city" aria-label="Город поиска"></select></label>
-<button id="dir-find">Рекомендуемые группы</button></div>
+<button id="dir-find">Каталог групп</button></div>
 <div class="searchbar"><label data-icon="search"><input id="term" type="search" aria-label="Поиск" placeholder="Что вы ищете?"></label>
 <button id="search-now" class="primary">Найти</button><button id="refine" data-icon="tune" aria-controls="refinements" aria-expanded="false">Фильтры</button></div>
 <div class="quick-refresh">
   <button id="quick-groups" data-icon="refresh" title="Загрузить список групп и папок из Telegram">Обновить группы</button>
-  <button id="quick-ads" title="Проверить новые сообщения в выбранных группах">Обновить объявления</button>
+  <button id="quick-ads" class="primary" title="Проверить новые сообщения в выбранных группах">Обновить объявления</button>
 </div>
 <p class="hint" id="favorites-tip" hidden>Избранное из выбранных групп за 30 дней. Чтобы вернуться к поиску, снова нажмите «Избранное».</p>
 <details id="sources" hidden><summary>Мои группы · <span id="source-city">Нячанг</span></summary><p class="hint">Для каждого города сохраняется свой выбор. В личных группах проверьте город вручную.</p><div class="source-fields">
 <label>Папка Telegram<select id="finder-folder"><option value="">Все группы</option></select></label>
 <label>Поиск по группам<input type="search" id="finder-name" placeholder="Название группы"></label>
 <label>Сообщений на группу<select id="depth"><option>100</option><option selected>300</option><option>500</option><option>1000</option><option>2000</option></select></label></div>
-<div class="row"><button id="mark-shown">Выбрать видимые</button><button id="clear-all">Снять все</button><button id="reload-find">Обновить папки</button></div>
-<p id="marked" aria-live="polite"></p><div id="choices"></div><button id="sync" class="primary">Обновить объявления</button> <button id="refresh-all">Перечитать историю</button>
+<div class="row"><button id="mark-shown">Выбрать видимые</button><button id="clear-all">Снять все</button></div>
+<p id="marked" aria-live="polite"></p><div id="choices"></div><p class="hint">Отметьте группы и нажмите «Обновить объявления» над списком.</p><button id="refresh-all">Перечитать историю</button>
 <p class="hint" id="depth-hint">Лимит действует на сообщения каждой группы за 30 дней. Для проверки старых сообщений нажмите «Перечитать историю».</p>
 <div class="row"><button id="price-log-open">Журнал цен</button><button id="changes-open">Журнал категорий</button><button id="report-open" hidden>Отчёт загрузки</button></div>
 </details>
@@ -117,8 +117,9 @@
 <label id="deal-label">Тип<select id="deal"><option>Продажа</option><option>Бесплатно</option><option>Аренда</option><option>Переуступка</option><option>Спрос</option></select></label>
 <label id="engine-label" hidden>Объём двигателя<select id="engine"><option value="">Все объёмы</option><option value="small">До 50 см³ включительно</option><option value="large">Свыше 50 см³</option><option value="unknown">Объём не определён</option></select></label>
 <label id="sub-label" hidden>Объект<select id="subtype"><option value="">Все объекты</option></select></label>
-<label>От, ₫<input id="low" type="number" min="0" placeholder="0"></label>
-<label>До, ₫<input id="high" type="number" min="0" placeholder="Без лимита"></label>
+<label>Цена от<input id="low" inputmode="decimal" autocomplete="off" placeholder="Например 5 млн" aria-describedby="budget-hint"></label>
+<label>Цена до<input id="high" inputmode="decimal" autocomplete="off" placeholder="Без лимита" aria-describedby="budget-hint"></label>
+<small id="budget-hint" class="hint">Можно писать «5 млн», «500k» или «5 000 000». Число до 1000 считается в миллионах донгов.</small>
 <label>За период<select id="period"><option value="30">30 дней</option><option value="7">7 дней</option><option value="1">Сутки</option></select></label>
 </div>
 <div class="row spread toolbar"><label><input id="include-closed" type="checkbox"> Показать снятые и проданные</label><label><input id="hide-read" type="checkbox"> Скрыть просмотренные</label><label><input id="pics" type="checkbox"> С фото</label><button id="reset-market">Сбросить</button></div></div>
@@ -184,15 +185,16 @@
         <div class="row"><button class="primary" type="submit">Войти в Telegram</button>
           <a href="https://my.telegram.org/" target="_blank" rel="noopener noreferrer">Где взять API ID и hash</a></div>
       </form>
-      <div id="connected" class="row" hidden><strong id="account-name"></strong><button id="save-session">Запомнить меня</button><button id="lock" hidden>Заблокировать</button><button id="logout">Выйти из Telegram</button></div>
-      <p class="hint">Вход выполняется напрямую через Telegram. Не передавайте коды и API hash другим людям. Без сохранения сессия доступна только в этой вкладке. При сохранении шифруются данные входа. Черновики, шаблоны и журнал хранятся отдельно без этого шифрования. Для завершения сеанса Telegram нажми «Выйти из Telegram».</p>
+      <div id="connected" hidden><div class="row"><strong id="account-name"></strong><button id="save-session">Запомнить меня</button><button id="lock" hidden>Заблокировать</button><button id="logout">Выйти из Telegram</button></div>
+        <label class="wipe"><input id="wipe-local" type="checkbox"> При выходе удалить с этого устройства все данные аккаунта: черновики, шаблоны, журнал, базу объявлений и исправления</label></div>
+      <p class="hint">Вход выполняется напрямую через Telegram. Не передавайте коды и API hash другим людям. Без сохранения сессия доступна только в этой вкладке. При сохранении шифруются данные входа. Черновики, шаблоны и журнал хранятся отдельно без этого шифрования. Для завершения сеанса Telegram нажмите «Выйти из Telegram».</p>
     </section>
 
     <section id="workspace" hidden aria-label="Публикация">
       <div class="columns">
         <section class="card" aria-labelledby="draft-title">
           <div class="row spread"><h2 id="draft-title">Объявление</h2><button id="open-templates">Шаблоны</button></div>
-          <label>Текст<textarea id="body" rows="6" placeholder="Напиши текст объявления"></textarea></label>
+          <label>Текст<textarea id="body" rows="6" placeholder="Напишите текст объявления"></textarea></label>
           <label for="photo" class="file-label">Прикрепить фото</label>
           <input id="photo" type="file" accept="image/jpeg,image/png" multiple>
           <details id="photo-folders" hidden><summary>Недавние папки</summary>
@@ -203,7 +205,7 @@
           <div id="photo-list" class="photos"></div>
         </section>
         <section class="card" aria-labelledby="targets-title">
-          <div class="row spread"><h2 id="targets-title">Группы</h2><div class="row"><button id="open-sets">Наборы</button><button id="reload">Обновить</button></div></div>
+          <div class="row spread"><h2 id="targets-title">Группы</h2><div class="row"><button id="open-sets">Наборы</button><button id="reload">Обновить группы</button></div></div>
           <label>Папка Telegram<select id="folders"><option value="">Все группы</option></select></label>
           <label>Найти группу<input id="search" type="search" placeholder="Название группы"></label>
           <button id="unselect">Снять выбор</button>
@@ -213,12 +215,12 @@
       </div>
       <section class="card" aria-labelledby="queue-title">
         <div class="row spread"><h2 id="queue-title">Отправка</h2>
-          <label class="interval">Пауза между группами, сек.<input id="interval" type="number" min="1" max="86400" value="60"></label></div>
+          <label class="interval">Пауза между группами, сек.<input id="interval" type="number" min="30" max="86400" value="60"></label></div>
         <label>Режим<select id="publish-mode"><option value="now">Отправить сейчас</option><option value="schedule">По расписанию Telegram</option></select></label>
         <div id="schedule-fields" hidden><label>Дата и время<input id="schedule-date" type="datetime-local"></label>
           <p id="schedule-note" class="hint" aria-live="polite"></p></div>
         <label class="group"><input id="repeat" type="checkbox">Разрешить повторную публикацию</label>
-        <p class="hint">Оставь вкладку открытой, пока очередь отправляется или передаётся Telegram.</p>
+        <p class="hint">Оставьте вкладку открытой, пока очередь отправляется или передаётся Telegram.</p>
         <div class="row"><button id="save-draft">Сохранить черновик</button><small id="draft-state"></small></div>
         <small class="hint">Черновик с фото, группами и паузой автоматически сохраняется в этом браузере без шифрования. При восстановлении ничего не отправляется.</small>
         <div id="pub-wait" role="status"></div><div id="pub-progress" hidden><strong id="pub-step"></strong><progress id="pub-bar"></progress></div>
@@ -247,7 +249,7 @@
         </form>
       </dialog>
 </main>
-  <noscript><p class="boot-status">Включи JavaScript для работы с Telegram.</p></noscript>
+  <noscript><p class="boot-status">Включите JavaScript для работы с Telegram.</p></noscript>
 
   <dialog id="credential">
     <form id="credential-form" autocomplete="off">
@@ -272,8 +274,8 @@
     <div id="retry-list" class="list"></div><button id="retry-apply" class="primary">Загрузить в редактор</button></dialog>
   <dialog id="confirm">
     <form method="dialog">
-      <h2>Подтверди публикацию</h2>
-      <p id="summary"></p><ol id="target-summary"></ol>
+      <h2>Подтвердите публикацию</h2>
+      <p id="summary"></p><p id="confirm-warn" class="warn" role="alert" hidden></p><ol id="target-summary"></ol>
       <blockquote id="body-summary"></blockquote>
       <div id="confirm-photos" class="photos"></div>
       <div class="row"><button class="primary" value="send">Отправить от моего имени</button><button value="cancel">Отмена</button></div>

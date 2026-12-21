@@ -24,3 +24,18 @@ test('backup accepts only local image payloads',async()=>{
   assert.equal((await backup(file('data:image/jpeg;base64,YWJj'))).entries.length,1);
   await assert.rejects(backup(file('https://example.com')));
 });
+import {Api} from 'teleproto';
+import {sentPhotos,staleMedia,sendPost} from './transport.mjs';
+test('sent photos are reused in attachment order',async()=>{
+  const photo=id=>new Api.Photo({id:BigInt(id),accessHash:BigInt(1),fileReference:Buffer.from([1]),date:0,sizes:[],dcId:1});
+  const message=(id,p)=>({id,media:{photo:p}});
+  const response={updates:[{message:message(11,photo(2))},{message:message(10,photo(1))},{message:{id:9}}]};
+  assert.deepEqual(sentPhotos(response).map(p=>Number(p.id)),[1,2]);
+  assert.ok(staleMedia({errorMessage:'FILE_REFERENCE_EXPIRED'}));
+  assert.ok(staleMedia({errorMessage:'FILE_PART_3_MISSING'}));
+  assert.ok(!staleMedia({errorMessage:'PEER_FLOOD'}));
+  // Stored photos skip UploadMedia for albums.
+  const calls=[];
+  await sendPost({invoke:async q=>{calls.push(q.className);return {}}},{peer:'g'},'text',[photo(1),photo(2)]);
+  assert.deepEqual(calls,['messages.SendMultiMedia']);
+});

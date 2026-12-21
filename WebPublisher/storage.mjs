@@ -7,6 +7,17 @@ export function openStorage(factory = indexedDB) {
   });
 }
 
+// Remove every record of one Telegram account: drafts, templates, journal,
+// Finder base and settings. Keys are stored as "<account id>:<kind>".
+export function deleteAccount(db, id) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("records", "readwrite");
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error);
+    tx.objectStore("records").delete(IDBKeyRange.bound(`${id}:`, `${id}:\uffff`));
+  });
+}
+
 export function requestResult(request) {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
@@ -59,7 +70,7 @@ export function remainingGroups(batch, outcomes) {
 
 export function scheduledTimes(first, interval, count, now = Date.now()) {
   if (!Number.isFinite(first) || first <= now + 5000) {
-    throw new Error("Выбери время хотя бы на несколько секунд позже текущего.");
+    throw new Error("Выберите время хотя бы на несколько секунд позже текущего.");
   }
   return Array.from({ length: count }, (_, index) => first + index * interval * 1000);
 }

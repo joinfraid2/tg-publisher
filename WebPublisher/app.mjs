@@ -7,9 +7,9 @@ import { createMarket } from "./market.mjs";
 import { Api, TelegramClient, WebSocketTransport } from "teleproto";
 import { StringSession } from "teleproto/sessions/index.js";
 import { runQueue, waitForEvent, waitSeconds } from "./queue.mjs";
-import { accountStorage, openStorage, orderedNames, remainingGroups, safeName, scheduledTimes } from "./storage.mjs";
+import { accountStorage, deleteAccount, openStorage, orderedNames, remainingGroups, safeName, scheduledTimes } from "./storage.mjs";
 import {download,backup,desktop,mergeCopies} from "./transfer.mjs";
-import { checkGroup, cancelScheduled, groupFolders, preparePhoto, rescheduleMessage, scheduledIds, sendPost } from "./transport.mjs";
+import { checkGroup, cancelScheduled, groupFolders, preparePhoto, rescheduleMessage, scheduledIds, sendPost, sentPhotos, staleMedia } from "./transport.mjs";
 
 const $ = id => document.getElementById(id);
 const login = $("login");
@@ -18,6 +18,9 @@ const credential = $("credential");
 const confirmation = $("confirm");
 const selected = new Set();
 const ledger = new Map();
+// Last publication time per group, to warn about rules such as "once in three days".
+const postedAt = new Map();
+const minInterval = 30, recentPost = 3 * 86400000, manyGroups = 10;
 let storage;
 let journalEntries = [];
 let savedTemplates = {};
@@ -42,8 +45,18 @@ function status(message, error = false) {
   $("app-status").dataset.error = String(error);
 }
 
+// Telegram answers with these codes when the session was ended elsewhere
+// (Settings → Devices), expired or the account was deactivated.
+const authLostCodes = /^(AUTH_KEY_UNREGISTERED|AUTH_KEY_INVALID|AUTH_KEY_DUPLICATED|SESSION_REVOKED|SESSION_EXPIRED|USER_DEACTIVATED(?:_BAN)?)$/;
+function authLost(error) {
+  if (!authLostCodes.test(error?.errorMessage ?? "") || !account || !client) return false;
+  queueMicrotask(() => signOut({ remote: false, reason: "lost" }));
+  return true;
+}
+
 function errorText(error) {
   const code = error?.errorMessage;
+  if (authLost(error)) return "Сеанс Telegram завершён на другом устройстве. Войдите заново.";
   const waits = typeof code === "string" && /^(FLOOD_WAIT|SLOWMODE_WAIT)(?:_(\d+))?$/.exec(code);
   if (waits) {
     const seconds = Number(error.seconds || waits[2]);
@@ -53,21 +66,25 @@ function errorText(error) {
   }
   const messages = {
     PHONE_CODE_INVALID: "Код Telegram не подошёл.",
-    PHONE_CODE_EXPIRED: "Код истёк. Начни вход заново.",
+    PHONE_CODE_EXPIRED: "Код истёк. Начните вход заново.",
     PASSWORD_HASH_INVALID: "Облачный пароль не подошёл.",
-    API_ID_INVALID: "Проверь API ID и API hash.",
-    PHONE_NUMBER_INVALID: "Проверь номер телефона.",
+    API_ID_INVALID: "Проверьте API ID и API hash.",
+    PHONE_NUMBER_INVALID: "Проверьте номер телефона.",
+    PHONE_NUMBER_BANNED: "Telegram заблокировал этот номер.",
+    PHONE_PASSWORD_FLOOD: "Слишком много попыток. Подождите и попробуйте позже.",
     CHAT_WRITE_FORBIDDEN: "Telegram запретил отправку в эту группу.",
     CHAT_SEND_MEDIA_FORBIDDEN: "В этой группе нельзя отправлять фотографии.",
-    SEND_AS_PEER_INVALID: "Telegram не разрешил публикацию от твоего имени в этой группе.",
+    SEND_AS_PEER_INVALID: "Telegram не разрешил публикацию от вашего имени в этой группе.",
     USER_BANNED_IN_CHANNEL: "Доступ к отправке в эту группу ограничен.",
     PEER_FLOOD: "Telegram ограничил отправку для аккаунта.",
     SCHEDULE_DATE_INVALID: "Выбранное время уже прошло или Telegram отклонил дату.",
     SCHEDULE_TOO_MUCH: "В этой группе заполнена очередь отложенных сообщений.",
     SCHEDULE_BOT_NOT_ALLOWED: "Telegram отклонил постановку в расписание.",
     CHAT_SEND_PHOTOS_FORBIDDEN: "В этой группе нельзя отправлять фотографии.",
+    TOPIC_CLOSED: "Тема в этой группе закрыта.",
+    CHAT_RESTRICTED: "Отправка в эту группу ограничена.",
   };
-  return Object.hasOwn(messages, code) ? messages[code] : "Telegram не завершил запрос. Проверь соединение и попробуй снова.";
+  return Object.hasOwn(messages, code) ? messages[code] : "Telegram не завершил запрос. Проверьте соединение и попробуйте снова.";
 }
 
 async function saveLocal(kind, data) {
@@ -80,7 +97,7 @@ async function saveLocal(kind, data) {
   return Boolean(storage);
 }
 
-let draftReady=false, restoring=false, draftTimer, dirty=false, draftVersion=0;
+let draftReady=false, restoring=false, draftTimer, dirty=false, draftVersion=0, photosDirty=false;
 function changed(){
   if(!draftReady||restoring||!account)return;
   dirty=true;
@@ -93,20 +110,24 @@ async function writeDraft(){
   if(!draftReady||!account)return;
   dirty=false;
   const seq=++draftVersion;
-  const ok=await saveLocal('draft',{body:$('body').value,files:photos,groups:[...selected],interval:$('interval').value});
+  // Photos are written only when they change, not on every keystroke.
+  const items={draft:{body:$('body').value,groups:[...selected],interval:$('interval').value,separateFiles:true}};
+  if(photosDirty){items.draftFiles=photos;photosDirty=false}
+  let ok=Boolean(storage);
+  try{await storage?.putMany(items)}catch{ok=false;$('storage-note').hidden=false;if(items.draftFiles)photosDirty=true}
   if(seq!==draftVersion||!account||dirty)return;
   $('draft-state').dataset.error=String(!ok);
   $('draft-state').textContent=ok?'Сохранено на устройстве · '+new Date().toLocaleTimeString('ru'):'Не удалось сохранить черновик';
 }
-function loadDraft(d){
+function loadDraft(d,files){
   restoring=true;
   $('body').value=d?.body||'';
-  $('interval').value=d?.interval||'60';
+  $('interval').value=String(Math.max(minInterval,Number(d?.interval)||60));
   $('publish-mode').value='now';$('schedule-date').value='';$('repeat').checked=false;scheduleLabel();
   selected.clear();
   for(const id of d?.groups||[])selected.add(id);
-  updatePhotos(d?.files||[]);
-  restoring=false;draftReady=true;
+  updatePhotos((d?.separateFiles?files:d?.files)||[]);
+  restoring=false;draftReady=true;photosDirty=false;
   $('draft-state').textContent=d?'Черновик восстановлен':'';
 }
 function waitNotice(){
@@ -186,7 +207,7 @@ function publisherTools(){
         await local.putMany({templates,sets});
         if(local!==storage)return;
         savedTemplates=templates;savedSets=sets;
-        if(data.interval){$('interval').value=data.interval;changed()}
+        if(data.interval){$('interval').value=String(Math.max(minInterval,data.interval));changed()}
         $('import-result').textContent='Добавлено шаблонов: '+data.entries.length+' · наборов: '+data.sets.length;
       }catch{$('import-result').textContent='Импорт не выполнен. Проверьте формат, наличие всех фотографий и свободное место.'}
     };
@@ -235,18 +256,22 @@ async function loadLocal() {
     $("storage-note").hidden = false;
   }
   recentFolders=await storage?.get('folders').catch(()=>[])||[];drawFolders();
-  const [draft,wait]=await Promise.all(['draft','sendWait'].map(k=>storage?.get(k).catch(()=>undefined)));
-  nextSendAt=Number(wait)||0;waitNotice();loadDraft(draft);
+  const [draft,files,wait,posted]=await Promise.all(['draft','draftFiles','sendWait','posted'].map(k=>storage?.get(k).catch(()=>undefined)));
+  postedAt.clear();for(const [id,time] of posted||[])postedAt.set(id,time);
+  nextSendAt=Number(wait)||0;waitNotice();loadDraft(draft,files);
   drawJournal();
   $("resume").hidden = !retryBatch?.groups.length;
 }
 
+let retryNote = "";
 function askCredential(password, viaApp) {
   $("credential-title").textContent = password ? "Облачный пароль" : "Код подтверждения";
   $("credential-label").textContent = password ? "Пароль Telegram" : "Код Telegram";
-  $("credential-hint").textContent = password ? "Введи пароль двухэтапной защиты."
+  $("credential-hint").textContent = (retryNote ? retryNote + " " : "") + (password ? "Введите пароль двухэтапной защиты."
     : viaApp ? "Код пришёл в служебное сообщение в приложении Telegram."
-      : "Введи код, который отправил Telegram.";
+      : "Введите код, который отправил Telegram.");
+  $("credential-hint").dataset.error = String(Boolean(retryNote));
+  retryNote = "";
   field.type = password ? "password" : "text";
   field.inputMode = password ? "text" : "numeric";
   field.autocomplete = password ? "off" : "one-time-code";
@@ -356,7 +381,7 @@ $('unlock').onsubmit=async event=>{
   $('local-pass').value='';
   const controls=$('unlock').querySelectorAll('input,button');
   controls.forEach(el=>el.disabled=true);
-  let attempt,opened=false;
+  let attempt,opened=false,revoked=false;
   try{
     status('Проверяю локальный пароль…');
     const {session,apiId,apiHash}=await unseal(await vault('get'),password);
@@ -364,11 +389,17 @@ $('unlock').onsubmit=async event=>{
     attempt=createClient(session,apiId,apiHash);
     status('Восстанавливаю соединение…');
     await attempt.connect();
-    if(!await attempt.checkAuthorization())throw Error('Unauthorized');
+    if(!await attempt.checkAuthorization()){revoked=true;throw Error('Unauthorized')}
     await activate(attempt);
-  }catch{
+  }catch(error){
     await attempt?.disconnect().catch(()=>{});
-    status(opened?'Не удалось восстановить сеанс. Проверьте сеть. Если Telegram завершил сеанс, удалите локальную копию и войдите заново.':'Неверный пароль или сохранённые данные недоступны.',true);
+    revoked||=authLostCodes.test(error?.errorMessage??'');
+    if(revoked){
+      // The saved session no longer works. Keeping it would only invite retries.
+      try{await vault('delete')}catch{}
+      loginMode(false);
+      status('Telegram завершил сохранённый сеанс. Войдите заново.',true);
+    }else status(opened?'Не удалось восстановить сеанс. Проверьте сеть и попробуйте ещё раз.':'Неверный пароль или сохранённые данные недоступны.',true);
   }finally{controls.forEach(el=>el.disabled=false)}
 };
 $('forget').onclick=async()=>{
@@ -387,18 +418,19 @@ async function signIn(event) {
   const apiId = Number($("api-id").value);
   const hashField = $("api-hash");
   const apiHash = hashField.value.trim();
-  hashField.value = "";
   const phone = $("phone").value.replace(/[ ()-]/g, "");
   if (!Number.isInteger(apiId) || apiId < 1 || apiId > 2147483647 ||
       !/^[a-f\d]{32}$/i.test(apiHash) || !/^\+[1-9]\d{6,14}$/.test(phone)) {
-    status("Проверь API ID, API hash и телефон с международным кодом.", true);
+    status("Проверьте API ID, API hash и телефон с международным кодом.", true);
     return;
   }
   hashField.value = "";
   submit.disabled = true;
   loginCancelled = false;
+  retryNote = "";
   let lastError;
   let attempt;
+  let retries = 0;
   try {
     const remember=$('remember').checked;
     attempt=createClient("",apiId,apiHash);
@@ -408,6 +440,12 @@ async function signIn(event) {
       phoneCode: viaApp => askCredential(false, viaApp),
       password: () => askCredential(true),
       onError: error => {
+        // A mistyped code or password is asked again with the same code.
+        // Restarting would request a new code and can trigger Telegram limits.
+        if (!loginCancelled && /^(PHONE_CODE_INVALID|PASSWORD_HASH_INVALID)$/.test(error?.errorMessage) && ++retries < 5) {
+          retryNote = errorText(error) + " Попробуйте ещё раз.";
+          return false;
+        }
         lastError = error;
         status(loginCancelled ? "Вход отменён." : errorText(error), !loginCancelled);
         return true;
@@ -461,12 +499,12 @@ async function loadGroups() {
     renderGroups();
     cachedStats=null;
     status(`Групп загружено: ${groups.length}.`);
-    progress.finish(folderError?'Группы загружены без папок':'Группы загружены', 'Групп: '+groups.length+(folderError?' · Нажмите «Обновить папки», чтобы повторить.':' · Папок: '+availableFolders.length),folderError);
+    progress.finish(folderError?'Группы загружены без папок':'Группы загружены', 'Групп: '+groups.length+(folderError?' · Нажмите «Обновить группы», чтобы повторить.':' · Папок: '+availableFolders.length),folderError);
     return true;
   } catch (error) {
     if (client === current) {
       status(errorText(error), true);
-      $('info').textContent='Не удалось загрузить группы. Нажмите «Обновить папки».';
+      $('info').textContent='Не удалось загрузить группы. Нажмите «Обновить группы».';
       progress.finish('Ошибка загрузки групп',errorText(error),true);
     }
   } finally {
@@ -477,10 +515,12 @@ async function loadGroups() {
 function renderGroups() {
   const container = $("groups");
   const query = $("search").value.trim().toLocaleLowerCase("ru");
+  const handle = query.replace(/^@/, "");
   const folder = availableFolders.find(item => item.id === $("folders").value);
   container.replaceChildren();
   for (const group of groups) {
-    if (folder && !folder.ids.has(group.id) || !group.title.toLocaleLowerCase("ru").includes(query)) continue;
+    if (folder && !folder.ids.has(group.id) || !(group.title.toLocaleLowerCase("ru").includes(query) ||
+      handle && group.names?.some(name => name.toLowerCase().includes(handle)))) continue;
     const label = document.createElement("label");
     label.className = "group";
     const input = document.createElement("input");
@@ -555,17 +595,32 @@ function updatePhotos(files = []) {
   photoUrls = photos.map(file => URL.createObjectURL(file));
   $("photo").value = "";
   showPhotos($("photo-list"), true);
-  $('preview-all').disabled=!photos.length;$('remove-all').disabled=!photos.length;changed();
+  $('preview-all').disabled=!photos.length;$('remove-all').disabled=!photos.length;
+  if(!restoring)photosDirty=true;changed();
 }
 
+function daysAgo(time) {
+  const days = Math.floor((Date.now() - time) / 86400000);
+  return days < 1 ? "сегодня" : days === 1 ? "вчера" : `${days} дн. назад`;
+}
 function askToSend(targets, body, interval, times) {
-  $("summary").textContent = `${$("account-name").textContent} · пауза ${interval} сек.`;
+  $("summary").textContent = targets.length > 1 ? `${$("account-name").textContent} · пауза ${interval} сек.` : $("account-name").textContent;
   const list = $("target-summary");
+  let recent = 0;
   list.replaceChildren(...targets.map((group, index) => {
     const item = document.createElement("li");
-    item.textContent = times ? `${group.title} · ${new Date(times[index]).toLocaleString("ru")}` : group.title;
+    const last = postedAt.get(group.id);
+    const fresh = last && Date.now() - last < recentPost;
+    if (fresh) { recent++; item.className = "warn"; }
+    item.textContent = (times ? `${group.title} · ${new Date(times[index]).toLocaleString("ru")}` : group.title) +
+      (last && Date.now() - last < 7 * 86400000 ? ` · последняя публикация ${daysAgo(last)}` : "");
     return item;
   }));
+  const warnings = [];
+  if (targets.length > manyGroups) warnings.push(`Выбрано групп: ${targets.length}. Одинаковые сообщения во многие группы подряд Telegram может счесть спамом и ограничить аккаунт. Разбейте отправку на части или увеличьте паузу.`);
+  if (recent) warnings.push(`В ${recent} из групп вы публиковали меньше трёх дней назад. Во многих барахолках повтор разрешён раз в несколько дней. Проверьте правила.`);
+  $("confirm-warn").textContent = warnings.join(" ");
+  $("confirm-warn").hidden = !warnings.length;
   $("body-summary").textContent = body || "Только фотографии";
   showPhotos($("confirm-photos"));
   confirmation.returnValue = "";
@@ -594,7 +649,7 @@ function scheduleLabel() {
   $("schedule-note").textContent = Number.isFinite(date.getTime())
     ? `${date.toLocaleString("ru", { weekday: "long", year: "numeric", month: "long", day: "numeric",
       hour: "2-digit", minute: "2-digit" })} · местное время устройства`
-    : "Выбери дату и местное время первой публикации.";
+    : "Выберите дату и местное время первой публикации.";
 }
 
 function setBusy(enabled) {
@@ -642,8 +697,8 @@ async function publishLocked() {
   const first = $("publish-mode").value === "schedule" ? new Date($("schedule-date").value).getTime() : null;
   const repeat = $("repeat").checked;
   if (!groupsToSend.length || (!body && !files.length) || body.length > (files.length ? 1024 : 4096)
-      || !Number.isInteger(interval) || interval < 1 || interval > 86400) {
-    status("Проверь группы, объявление и интервал. Лимит — 1024 символа с фото или 4096 без фото.", true);
+      || !Number.isInteger(interval) || interval < minInterval || interval > 86400) {
+    status(`Проверьте группы, текст и паузу: от ${minInterval} сек. Лимит текста — 1024 символа с фото или 4096 без фото.`, true);
     return;
   }
   let times;
@@ -677,19 +732,32 @@ async function publishLocked() {
   const batchId=crypto.randomUUID();
   const scheduledDraft={body,files,interval};
   retryBatch = { groups: pending, body, files, interval, first, revision:batchId };
+  // Keep a local reference: signing out during the queue clears retryBatch.
+  const batch = retryBatch;
   await writeDraft();
   $('pub-progress').hidden=false;
   $('pub-bar').max=targets.length;$('pub-bar').value=0;
   $('pub-step').textContent='Подготовка · '+targets.length+' групп';
   const persistQueue = async () => {
-    retryBatch.groups = remainingGroups(pending, outcomes);
-    $("resume").hidden = !retryBatch.groups.length;
-    await saveLocal("retry", retryBatch);
+    batch.groups = remainingGroups(pending, outcomes);
+    if (retryBatch !== batch) return;
+    $("resume").hidden = !batch.groups.length;
+    await saveLocal("retry", batch);
   };
   await persistQueue();
   try {
     const identity = await messageIdentity(body, files);
     let uploads;
+    let stored=null;
+    const upload = async () => {
+      const list = [];
+      for (const file of files) {
+        if (signal.aborted) throw Object.assign(new Error("Stopped"), { definitelyNotSent: true });
+        status(`Загружаю фото ${list.length + 1} из ${files.length}…`);
+        list.push(await client.uploadFile({ file: await preparePhoto(file), workers: 1 }));
+      }
+      return list;
+    };
     let skipped=0;
     const reviewed=new Set();
     const result = await runQueue({
@@ -706,18 +774,18 @@ async function publishLocked() {
         return waitSeconds(interval, sig);
       },
       beforeSend: async (sig, group) => {
-        await waitForEvent(document, "visibilitychange", () => !document.hidden, sig);
-        if (sig.aborted) return;
-        if (!uploads) {
-          uploads = [];
-          for (const file of files) {
-            if (sig.aborted) return;
-            status(`Загружаю фото ${uploads.length + 1} из ${files.length}…`);
-            uploads.push(await client.uploadFile({ file: await preparePhoto(file), workers: 1 }));
-          }
+        if (document.hidden) {
+          // Browsers throttle background tabs; sending waits until the tab is visible again.
+          const step = $("pub-step").textContent;
+          $("pub-step").textContent = "Пауза: вкладка в фоне. Вернитесь на неё, чтобы продолжить.";
+          status("Отправка на паузе, пока вкладка в фоне. Вернитесь на неё, чтобы продолжить.");
+          await waitForEvent(document, "visibilitychange", () => !document.hidden, sig);
+          $("pub-step").textContent = step;
         }
+        if (sig.aborted) return;
+        if (!uploads && !stored && files.length) uploads = await upload();
         if (group.when && group.when <= Date.now() + 5000) {
-          throw new Error("Время отложенного сообщения уже наступило. Выбери новое время и продолжи очередь.");
+          throw new Error("Время отложенного сообщения уже наступило. Выберите новое время и продолжите очередь.");
         }
       },
       record: async (group, outcome) => {
@@ -727,8 +795,21 @@ async function publishLocked() {
       },
       send: async group => {
         status(`Отправляю в «${group.title}»…`);
-        const response = await sendPost(client, group, body, uploads,
-          group.when ? Math.floor(group.when / 1000) : undefined);
+        const when = group.when ? Math.floor(group.when / 1000) : undefined;
+        let response;
+        try {
+          response = await sendPost(client, group, body, stored ?? uploads ?? [], when);
+        } catch (error) {
+          // Telegram rejected the media before sending: upload fresh copies once.
+          if (!files.length || !staleMedia(error)) throw error;
+          stored = null;
+          uploads = await upload();
+          response = await sendPost(client, group, body, uploads, when);
+        }
+        if (files.length && !stored) {
+          const photosSent = sentPhotos(response);
+          if (photosSent.length === files.length) stored = photosSent;
+        }
         if (group.when) {
           stagedSchedules.unshift({ group: { id: group.id, title: group.title }, date: group.when,
             draft:scheduledDraft, ids: scheduledIds(response) });
@@ -741,14 +822,18 @@ async function publishLocked() {
         $('pub-step').textContent='Проверено '+reviewed.size+' из '+targets.length+' · '+group.title;
         if(outcome==='skipped')skipped++;
         if (outcome === "already") outcomes.set(group.id, "sent");
+        if (outcome === "sent") {
+          postedAt.set(group.id, group.when || Date.now());
+          await saveLocal("posted", [...postedAt]);
+        }
         if (outcome === "uncertain") outcomes.set(group.id, "uncertain");
         const messages = {
           skipped: "пропуск · нет прав или группа недоступна",
           already: "уже отправлено",
-          uncertain: "доставка не подтверждена, проверь группу в Telegram",
+          uncertain: "доставка не подтверждена, проверьте группу в Telegram",
           sent: times ? "принято планировщиком Telegram" : "опубликовано",
         };
-        await journal(`${group.title} · ${messages[outcome] ?? `Проверь доставку. ${errorText(error)}`}`,
+        await journal(`${group.title} · ${messages[outcome] ?? `Проверьте доставку. ${errorText(error)}`}`,
           outcome === "failed" || outcome === "uncertain");
       },
     });
@@ -759,7 +844,7 @@ async function publishLocked() {
     status(error?.message?.startsWith("Время отложенного") ? error.message : errorText(error), true);
   } finally {
     await persistQueue();
-    if(retryBatch.groups.length)$('pub-step').textContent+=' · осталось: '+retryBatch.groups.length;
+    if(batch.groups.length)$('pub-step').textContent+=' · осталось: '+batch.groups.length;
     active = undefined;
     $("repeat").checked = false;
     setBusy(false);
@@ -809,8 +894,8 @@ function openSaved(mode) {
   $("new-template").hidden = mode !== "templates";
   $("saved-name").value = "";
   $("saved-note").textContent = ({
-    templates: "Сохрани текст и фото под своим названием.",
-    sets: "Отметь группы на главном экране и сохрани этот выбор как набор.",
+    templates: "Сохраните текст и фото под своим названием.",
+    sets: "Отметьте группы в списке и сохраните этот выбор как набор.",
     schedules: "Время устройства. Для замены альбома, текста или групп отмените задание и отредактируйте его копию. Действие касается только выбранной группы. Прошедшая дата не подтверждает доставку.",
   })[mode];
   renderSaved();
@@ -852,16 +937,16 @@ async function saveCurrent(copySource) {
   const items = templates ? savedTemplates : savedSets;
   const existing = Object.keys(items).find(key => key.toLocaleLowerCase("ru") === name.toLocaleLowerCase("ru"));
   if (!name) {
-    $("saved-note").textContent = "Введи название от 1 до 80 символов.";
+    $("saved-note").textContent = "Введите название от 1 до 80 символов.";
     return;
   }
   if (copySource && existing) {
-    $("saved-note").textContent = "Для копии введи новое название.";
+    $("saved-note").textContent = "Для копии введите новое название.";
     return;
   }
   const body = $("body").value.trim();
   if (templates && !copySource && !body && !photos.length || !templates && !selected.size) {
-    $("saved-note").textContent = templates ? "Добавь текст или фото." : "Выбери хотя бы одну группу.";
+    $("saved-note").textContent = templates ? "Добавьте текст или фото." : "Выберите хотя бы одну группу.";
     return;
   }
   if (existing && !window.confirm(`Заменить «${existing}»?`)) return;
@@ -1010,11 +1095,92 @@ function renderSaved() {
   if (!list.children.length) list.textContent = "Список пока пуст.";
 }
 
+let signingOut = false;
+// Local cleanup always runs, even when Telegram cannot be reached or the
+// session was already revoked. Otherwise the saved copy and tab state remain.
+async function signOut({ remote, reason }) {
+  if (signingOut || !client) return;
+  signingOut = true;
+  const current = client, owner = account, wipe = $("wipe-local").checked;
+  $("logout").disabled = true;
+  active?.abort();
+  try {
+    if (dirty && reason !== "lost") await writeDraft().catch(() => {});
+    let confirmed = false;
+    if (remote) {
+      status("Завершаю сеанс Telegram…");
+      try {
+        await Promise.race([current.invoke(new Api.auth.LogOut()),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 15000))]);
+        confirmed = true;
+      } catch {}
+    }
+    let removed = true;
+    try { if (await vault("get")) await vault("delete"); } catch { removed = false; }
+    // Reset first: it stops draft timers and flushes pending Finder settings,
+    // so nothing is written back after the account data is wiped.
+    savedState(false);
+    resetSession();
+    await current.disconnect().catch(() => {});
+    let wiped = !wipe;
+    if (wipe) {
+      try {
+        const db = await openStorage();
+        try { await deleteAccount(db, String(owner.id)); } finally { db.close(); }
+        const prefix = "tgma.fix." + owner.id + ".";
+        for (const key of Object.keys(localStorage)) if (key.startsWith(prefix)) localStorage.removeItem(key);
+        wiped = true;
+      } catch {}
+    }
+    const notes = [reason === "lost" ? "Сеанс Telegram завершён на другом устройстве или истёк. Войдите заново."
+      : confirmed ? "Сеанс завершён." : "Вы вышли на этом устройстве, но Telegram не подтвердил завершение сеанса. Завершите его в Telegram → Настройки → Устройства."];
+    if (!removed) notes.push("Сохранённый вход удалить не удалось. Очистите данные сайта.");
+    if (wipe) notes.push(wiped ? "Данные аккаунта удалены с устройства." : "Не все локальные данные удалось удалить.");
+    status(notes.join(" "), !removed || !wiped || (remote && !confirmed) || reason === "lost");
+  } finally {
+    signingOut = false;
+    $("logout").disabled = false;
+  }
+}
+
+function resetSession() {
+  client = undefined;
+  account = undefined;
+  recentFolders = []; drawFolders(); $("import-result").textContent = "";
+  draftReady = false; dirty = false; clearTimeout(draftTimer); draftVersion++; verified.clear();
+  $("pub-progress").hidden = true; $("pub-wait").textContent = ""; $("retry-list").replaceChildren();
+  $("saved-list").replaceChildren(); $("gallery-img").removeAttribute("src");
+  for (const id of ["confirm", "saved-dialog", "retry-dialog", "gallery", "protect"]) if ($(id).open) $(id).close();
+  clearDirectory(); cachedStats = null; market.logout();
+  selected.clear();
+  ledger.clear();
+  postedAt.clear();
+  groups = [];
+  nextSendAt = 0;
+  $("body").value = "";
+  $("journal").replaceChildren();
+  updatePhotos();
+  storage = undefined;
+  retryBatch = undefined;
+  resumingBatch = undefined;
+  journalEntries = [];
+  savedTemplates = {};
+  savedSets = {};
+  stagedSchedules = [];
+  availableFolders = [];
+  $("wipe-local").checked = false;
+  $("resume").hidden = true;
+  $("connected").hidden = true;
+  $("workspace").hidden = true;
+  login.hidden = false;
+  $("account-title").textContent = "Вход в Telegram";
+}
+
 function canStartApp() {
   return window.self === window.top && window.isSecureContext;
 }
 
-let market,cachedStats;
+let market,cachedStats,clearDirectory=()=>{};
 function directorySession(){
   const blocked=Boolean(active||loading()||market.updating()||studioBusy);
   if(!$('directory').open)cachedStats=null;
@@ -1029,19 +1195,19 @@ async function directorySet(ids,city){
   if(Object.keys(savedSets).some(k=>k.toLowerCase()===name.toLowerCase()))return 'Такой набор уже есть. Выберите другое название.';
   savedSets[name]=ids;
   const saved=await saveLocal('sets',savedSets);
-  return 'Набор «'+name+'» создан. Откройте «Публикация» → «Наборы».'+(saved?'':' Доступен только в этой вкладке.');
+  return 'Набор «'+name+'» создан. Откройте Publisher → «Наборы».'+(saved?'':' Доступен только в этой вкладке.');
 }
 function startApp() {
   if (!canStartApp()) {
-    $("boot-status").textContent = "Открой TG Market Assistant отдельной вкладкой по защищённому адресу.";
+    $("boot-status").textContent = "Откройте TG Market Assistant отдельной вкладкой по защищённому адресу.";
     $("boot-status").hidden = false;
     return;
   }
   const app = $("app");
-  market = createMarket(()=>client,()=>Boolean(active));
+  market = createMarket(()=>client,()=>Boolean(active),authLost,loadGroups);
   app.inert = false;
   app.hidden = false;
-  const clearDirectory=setupDirectory({session:directorySession,refresh:loadGroups,add:market.addGroups,save:directorySet});
+  clearDirectory=setupDirectory({session:directorySession,refresh:loadGroups,add:market.addGroups,save:directorySet});
   publisherTools();setupGuide();
   setupVault();
   login.addEventListener("submit", signIn);
@@ -1063,48 +1229,14 @@ function startApp() {
     $('photo').value='';
     addImages(files);
   });
-  $("logout").addEventListener("click", async () => {
-    $("logout").disabled = true;
-    try {
-      if(dirty)await writeDraft();
-      await client.invoke(new Api.auth.LogOut());
-      let removed=true;
-      if(remembered)try{await vault('delete')}catch{removed=false}
-      savedState(false);
-      await client.disconnect().catch(() => {});
-      client = undefined;
-      account = undefined;
-      recentFolders=[];drawFolders();$('import-result').textContent='';
-      draftReady=false;dirty=false;clearTimeout(draftTimer);draftVersion++;verified.clear();
-      $('pub-progress').hidden=true;$('pub-wait').textContent='';$('retry-list').replaceChildren();
-      $('saved-list').replaceChildren();$('gallery-img').removeAttribute('src');
-      clearDirectory();cachedStats=null;market.logout();
-      selected.clear();
-      ledger.clear();
-      groups = [];
-      nextSendAt = 0;
-      $("body").value = "";
-      $("journal").replaceChildren();
-      updatePhotos();
-      storage = undefined;
-      retryBatch = undefined;
-      resumingBatch = undefined;
-      journalEntries = [];
-      savedTemplates = {};
-      savedSets = {};
-      stagedSchedules = [];
-      availableFolders = [];
-      $("resume").hidden = true;
-      $("connected").hidden = true;
-      $("workspace").hidden = true;
-      login.hidden = false;
-      $('account-title').textContent='Вход в Telegram';
-      status(removed?"Сеанс завершён.":"Сеанс завершён, но копию в браузере удалить не удалось.",!removed);
-    } catch (error) {
-      status(errorText(error), true);
-    } finally {
-      $("logout").disabled = false;
-    }
+  $("logout").addEventListener("click", () => signOut({ remote: true }));
+  $("brand").addEventListener("click", event => {
+    // Reloading would silently end a session that was not saved.
+    event.preventDefault();
+    if (account) $("find-tab").click(); else window.scrollTo(0, 0);
+  });
+  window.addEventListener("beforeunload", event => {
+    if (account && !remembered) { event.preventDefault(); event.returnValue = true; }
   });
   status("Веб-версия готова к подключению.");
 }

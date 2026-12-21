@@ -29,10 +29,10 @@ export function convertVnd(vnd,rates=fallbackRates){
 export function quoteAmounts(rows){
   const result=new Map();
   for(const r of rows){
-    const unit=r.daily?' / день':r.rental?' / мес.':'';
+    const unit=r.daily?' / день':r.rental||r.monthlyRate?' / мес.':'';
     if(r.manualPrice===null||r.deal==='Бесплатно'||r.tinyBike)continue;
-    const prices=r.prices?.length>1?[...r.prices]:r.hint&&!r.rental?[r.hint.value]:r.cost>0?[r.cost]:[];
-    if(r.hint&&!r.hint.localThousands&&!r.rental&&prices.length===1&&r.hint.value>=20000000&&r.hint.raw?.endsWith('00'))
+    const prices=r.prices?.length>1?[...r.prices]:r.hint&&(!r.rental||r.hint.usd)?[r.hint.value]:r.cost>0?[r.cost]:[];
+    if(r.hint&&!r.hint.usd&&!r.hint.localThousands&&!r.rental&&prices.length===1&&r.hint.value>=20000000&&r.hint.raw?.endsWith('00'))
       prices.unshift(r.hint.value/10);
     for(const n of prices){
       if(!(Number.isFinite(n)&&n>0))continue;
