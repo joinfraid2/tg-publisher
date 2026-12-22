@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' wss://*.web.telegram.org; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.27</title>
+  <title>TG Market Assistant 1.28</title>
   <link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="./icons/favicon-48.png" sizes="48x48" type="image/png">
   <link rel="manifest" href="./manifest.webmanifest">
@@ -256,6 +256,7 @@
         <label><input id="remember" type="checkbox"> Запомнить меня на этом устройстве</label>
         <p class="hint">После входа задайте отдельный локальный пароль. Используйте только личное устройство.</p>
         <div class="row"><button class="primary" type="submit" id="login-submit">Войти в Telegram</button>
+          <button type="button" id="login-cancel" hidden>Отменить</button>
           <button type="button" class="link-button" id="own-key-toggle" hidden>Войти со своим API ID</button>
           <button type="button" class="link-button api-help-open" id="api-help-link">Где взять API ID и hash</button></div>
       </form>
@@ -285,7 +286,7 @@
             <label>API hash<input id="pub-api-hash" type="password" minlength="32" maxlength="32" required></label>
           </div>
           <label id="pub-phone-row" hidden>Телефон<input id="pub-phone" type="tel" placeholder="+84 90 000 00 00" autocomplete="tel"></label>
-          <div class="row"><button class="primary" type="submit" id="pub-key-submit">Подключить Publisher</button></div>
+          <div class="row"><button class="primary" type="submit" id="pub-key-submit">Подключить Publisher</button><button type="button" id="pub-cancel" hidden>Отменить</button></div>
           <p class="hint">Telegram пришлёт код ещё раз: это второй вход в тот же аккаунт, только для публикаций. В Telegram → Настройки → Устройства появится второй сеанс.</p>
         </form>
       </section>
