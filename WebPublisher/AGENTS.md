@@ -5,6 +5,12 @@ must preserve these boundaries.
 
 - Keep Telegram API hash, login codes, 2FA passwords and MTProto session keys
   within the active sign-in/session flow. Never persist plaintext secrets or put secrets in logs, URLs, telemetry, repository files or deployment artifacts.
+  Exception: the shared Finder key (TGMA_FINDER_API_ID / TGMA_FINDER_API_HASH)
+  comes only from build variables in Cloudflare Workers Builds and is bundled
+  into the site, because people sign in with it. Never put it in repository
+  files, CI settings, logs or issues: Telegram blocks API IDs published
+  openly. Use it only for reading (Finder). Publishing always goes through a
+  session made with the person's own key, for the same account.
   Only with explicit opt-in may a versioned encrypted envelope containing API ID, API hash and session be saved in IndexedDB. Never persist the unlocking password, derived key, login code or Telegram password.
   Clear sensitive fields after reading them.
 - Offer the sign-in form only in a secure, top-level browser context. Keep the

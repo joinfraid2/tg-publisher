@@ -9,11 +9,14 @@ async function derive(password,salt){
       {name:'AES-GCM',length:256},false,['encrypt','decrypt']);
   }finally{bytes.fill(0)}
 }
-export async function seal({apiId,apiHash,session},password){
+// sender: the optional Publisher session made with a personal key when the
+// account signed in with the shared Finder key.
+export async function seal({apiId,apiHash,session,shared,sender},password){
   if(!session||password.trim().length<12)throw Error('Invalid input');
   const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
   const key=await derive(password,salt);
-  const bytes=enc.encode(JSON.stringify({apiId,apiHash,session}));
+  const saved=shared?{apiId,apiHash,session,shared:true,...(sender?.session?{sender:{apiId:sender.apiId,apiHash:sender.apiHash,session:sender.session}}:{})}:{apiId,apiHash,session};
+  const bytes=enc.encode(JSON.stringify(saved));
   try{
     const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(name)},key,bytes);
     return {v:1,salt,iv,data};

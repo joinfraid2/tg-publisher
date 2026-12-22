@@ -7,6 +7,7 @@ import {StringSession} from "teleproto/sessions/index.js";
 import {loadLocal} from "./sending.mjs";
 import {loadGroups} from "./groups.mjs";
 import {deleteAccount, openStorage} from "../storage.mjs";
+import {drawQr, ownKeyMode, qrMode, readKey, readPhone, resetLoginUi, sharedKey, showQr} from "./login-ui.mjs";
 
 // Telegram answers with these codes when the session was ended elsewhere
 // (Settings → Devices), expired or the account was deactivated.
@@ -55,6 +56,7 @@ export function errorText(error) {
     PHONE_NUMBER_FLOOD: "Слишком много запросов кода для этого номера. Попробуйте позже.",
     API_ID_PUBLISHED_FLOOD: "Telegram заблокировал этот API ID. Создайте новый на my.telegram.org.",
     UPDATE_APP_TO_LOGIN: "Telegram разрешает вход в этот аккаунт только из официального приложения.",
+    OTHER_ACCOUNT: "Этот номер относится к другому аккаунту. Подключите Publisher тем же аккаунтом, что и Finder.",
   };
   if (Object.hasOwn(messages, code)) return messages[code];
   // Steps the web version cannot complete, reported by the Telegram library.
@@ -107,8 +109,10 @@ function askCredential(kind, info = {}) {
 
 function savedState(enabled){
   appState.remembered=enabled;
+  if(!enabled)appState.vaultStale=false;
   $('lock').hidden=!enabled;
-  $('save-session').hidden=enabled;
+  $('save-session').hidden=enabled&&!appState.vaultStale;
+  $('save-session').textContent=appState.vaultStale?'Запомнить и Publisher':'Запомнить меня';
   $('vault-status').textContent=enabled?'Сессия защищена локальным паролем в этом браузере.':'';
 }
 function loginMode(locked){
@@ -137,12 +141,18 @@ function createClient(session,apiId,apiHash){
   instance.setLogLevel('none');
   return instance;
 }
-async function activate(attempt){
+// shared: signed in with the site's Finder key, which is used only for
+// reading. Publisher then needs its own session with a personal key.
+async function activate(attempt,{shared=false,sender}={}){
   const me=await attempt.getMe();
   if(!me||me.bot)throw Error('Unauthorized');
   appState.account=me;
   appState.client=attempt;
+  appState.shared=shared;
+  appState.sender=shared?sender:attempt;
+  updateGate();
   login.reset();
+  resetLoginUi();
   login.hidden=true;
   $('unlock').hidden=true;
   $('account-title').textContent='Аккаунт Telegram';
@@ -153,7 +163,7 @@ async function activate(attempt){
   await loadGroups();
 }
 function promptSave(){
-  if(!appState.client||appState.remembered||appState.active)return;
+  if(!appState.client||(appState.remembered&&!appState.vaultStale)||appState.active)return;
   $('protect-error').textContent='';
   $('protect').showModal();
 }
@@ -173,8 +183,13 @@ $('protect-form').onsubmit=async event=>{
   const controls=$('protect-form').querySelectorAll('input,button');
   controls.forEach(el=>el.disabled=true);
   try{
-    const box=await seal({apiId:appState.client.apiId,apiHash:appState.client.apiHash,session:appState.client.session.save()},password);
+    const own=appState.sender&&appState.sender!==appState.client?appState.sender:undefined;
+    const box=await seal({apiId:appState.client.apiId,apiHash:appState.client.apiHash,session:appState.client.session.save(),shared:appState.shared,
+      sender:own&&{apiId:own.apiId,apiHash:own.apiHash,session:own.session.save()}},password);
+    // A saved copy without Publisher is replaced by the new one.
+    if(appState.vaultStale)await vault('delete');
     await vault('save',box);
+    appState.vaultStale=false;
     savedState(true);
     $('protect').close();
     status('Сессия сохранена. В следующий раз введите локальный пароль.');
@@ -192,13 +207,19 @@ $('unlock').onsubmit=async event=>{
   let attempt,opened=false,revoked=false;
   try{
     status('Проверяю локальный пароль…');
-    const {session,apiId,apiHash}=await unseal(await vault('get'),password);
+    const {session,apiId,apiHash,shared,sender}=await unseal(await vault('get'),password);
     opened=true;
     attempt=createClient(session,apiId,apiHash);
     status('Восстанавливаю соединение…');
     await attempt.connect();
     if(!await attempt.checkAuthorization()){revoked=true;throw Error('Unauthorized')}
-    await activate(attempt);
+    // The Publisher session is optional: if it was ended, Finder still opens.
+    let own;
+    if(shared&&sender){
+      own=createClient(sender.session,sender.apiId,sender.apiHash);
+      try{await own.connect();if(!await own.checkAuthorization())throw Error()}catch{await own.disconnect().catch(()=>{});own=undefined}
+    }
+    await activate(attempt,{shared:Boolean(shared),sender:own});
   }catch(error){
     await attempt?.disconnect().catch(()=>{});
     revoked||=authLostCodes.test(error?.errorMessage??'');
@@ -219,60 +240,122 @@ $('lock').onclick=()=>{
   if(!appState.active&&appState.remembered&&confirm('Заблокировать вкладку?'))(appState.dirty?writeDraft():Promise.resolve()).then(()=>location.reload());
 };
 
+// Callbacks shared by every phone sign-in: code, cloud password and email.
+function codeSteps(state) {
+  return {
+    phoneCode: viaApp => askCredential("code", { viaApp }),
+    password: () => askCredential("password"),
+    // Accounts with a login email get the code by email; some accounts must
+    // first add an email before Telegram sends any code.
+    emailAddress: () => askCredential("email"),
+    emailVerification: options => askCredential("emailCode", options),
+    onError: error => {
+      // A mistyped code or password is asked again with the same code.
+      // Restarting would request a new code and can trigger Telegram limits.
+      if (!appState.loginCancelled && /^(PHONE_CODE_INVALID|PASSWORD_HASH_INVALID|CODE_INVALID|EMAIL_INVALID)$/.test(error?.errorMessage) && ++state.retries < 5) {
+        retryNote = errorText(error) + " Попробуйте ещё раз.";
+        return false;
+      }
+      state.lastError = error;
+      status(appState.loginCancelled ? "Вход отменён." : errorText(error), !appState.loginCancelled);
+      return true;
+    },
+  };
+}
+
+let qrAbort;
+$("qr-cancel").onclick = () => { appState.loginCancelled = true; qrAbort?.abort(); };
+// Telegram shows a fresh token about every 30 seconds; the phone that scans it
+// confirms the sign-in, then a cloud password may still be asked.
+async function signInWithQr(attempt, key, state) {
+  qrAbort = new AbortController();
+  showQr(true);
+  await attempt.connect();
+  status("Отсканируйте QR-код в Telegram на телефоне.");
+  await attempt.signInUserWithQrCode(key, { ...codeSteps(state), qrCode: async ({ token }) => drawQr(token), abortSignal: qrAbort.signal });
+}
+
 export async function signIn(event) {
   event.preventDefault();
-  const submit = login.querySelector("button");
+  const submit = $("login-submit");
   if (submit.disabled || !canStartApp()) return;
-  const apiId = Number($("api-id").value);
-  const hashField = $("api-hash");
-  const apiHash = hashField.value.trim();
-  const phone = $("phone").value.replace(/[ ()-]/g, "");
-  if (!Number.isInteger(apiId) || apiId < 1 || apiId > 2147483647 ||
-      !/^[a-f\d]{32}$/i.test(apiHash) || !/^\+[1-9]\d{6,14}$/.test(phone)) {
-    status("Проверьте API ID, API hash и телефон с международным кодом.", true);
+  const own = ownKeyMode(), qr = qrMode();
+  const key = own ? readKey($("api-id"), $("api-hash")) : sharedKey;
+  const phone = qr ? "" : readPhone($("phone"));
+  if (!key || (!qr && !phone)) {
+    status(!key ? "Проверьте API ID и API hash." : "Введите телефон с кодом страны, например +84 90 000 00 00.", true);
     return;
   }
-  hashField.value = "";
+  $("api-hash").value = "";
   submit.disabled = true;
   appState.loginCancelled = false;
   retryNote = "";
-  let lastError;
+  const state = { retries: 0, lastError: undefined };
   let attempt;
-  let retries = 0;
   try {
-    const remember=$('remember').checked;
-    attempt=createClient("",apiId,apiHash);
+    const remember = $("remember").checked;
+    attempt = createClient("", key.apiId, key.apiHash);
     status("Подключаюсь к Telegram…");
-    await attempt.start({
-      phoneNumber: async () => phone,
-      phoneCode: viaApp => askCredential("code", { viaApp }),
-      password: () => askCredential("password"),
-      // Accounts with a login email get the code by email; some accounts must
-      // first add an email before Telegram sends any code.
-      emailAddress: () => askCredential("email"),
-      emailVerification: options => askCredential("emailCode", options),
-      onError: error => {
-        // A mistyped code or password is asked again with the same code.
-        // Restarting would request a new code and can trigger Telegram limits.
-        if (!appState.loginCancelled && /^(PHONE_CODE_INVALID|PASSWORD_HASH_INVALID|CODE_INVALID|EMAIL_INVALID)$/.test(error?.errorMessage) && ++retries < 5) {
-          retryNote = errorText(error) + " Попробуйте ещё раз.";
-          return false;
-        }
-        lastError = error;
-        status(appState.loginCancelled ? "Вход отменён." : errorText(error), !appState.loginCancelled);
-        return true;
-      },
-    });
-    if (lastError || !await attempt.checkAuthorization()) throw lastError ?? new Error("Unauthorized");
-    await activate(attempt);
-    if(remember)promptSave();
+    if (qr) await signInWithQr(attempt, key, state);
+    else await attempt.start({ phoneNumber: async () => phone, ...codeSteps(state) });
+    if (state.lastError || !await attempt.checkAuthorization()) throw state.lastError ?? new Error("Unauthorized");
+    await activate(attempt, { shared: !own });
+    if (remember) promptSave();
   } catch (error) {
     await attempt?.disconnect().catch(() => {});
-    status(appState.loginCancelled ? "Вход отменён." : errorText(lastError ?? error), !appState.loginCancelled);
+    status(appState.loginCancelled ? "Вход отменён." : errorText(state.lastError ?? error), !appState.loginCancelled);
   } finally {
+    showQr(false);
+    qrAbort = undefined;
     submit.disabled = false;
   }
 }
+
+// Publisher gate: shown while the account is signed in with the shared key only.
+export function updateGate() {
+  const gated = Boolean(appState.account && !appState.sender);
+  $("workspace").classList.toggle("gated", gated);
+  $("pub-gate").hidden = !gated;
+  $("pub-phone-row").hidden = Boolean(appState.account?.phone);
+}
+$("pub-key-form").onsubmit = async event => {
+  event.preventDefault();
+  const submit = $("pub-key-submit");
+  if (submit.disabled || !appState.account || appState.sender || appState.active) return;
+  const key = readKey($("pub-api-id"), $("pub-api-hash"));
+  const phone = appState.account.phone ? "+" + appState.account.phone : readPhone($("pub-phone"));
+  if (!key || !phone) { status(!key ? "Проверьте API ID и API hash." : "Введите телефон с кодом страны.", true); return; }
+  $("pub-api-hash").value = "";
+  submit.disabled = true;
+  appState.loginCancelled = false;
+  retryNote = "";
+  const state = { retries: 0, lastError: undefined }, account = appState.account;
+  let attempt;
+  try {
+    attempt = createClient("", key.apiId, key.apiHash);
+    status("Подключаю Publisher…");
+    await attempt.start({ phoneNumber: async () => phone, ...codeSteps(state) });
+    if (state.lastError || !await attempt.checkAuthorization()) throw state.lastError ?? new Error("Unauthorized");
+    const me = await attempt.getMe();
+    if (String(me?.id) !== String(account.id)) {
+      // Never keep a session of another person's account in this tab.
+      await attempt.invoke(new Api.auth.LogOut()).catch(() => {});
+      throw Object.assign(new Error("Other account"), { errorMessage: "OTHER_ACCOUNT" });
+    }
+    if (appState.account !== account) throw new Error("Signed out");
+    appState.sender = attempt;
+    attempt = undefined;
+    $("pub-key-form").reset();
+    if (appState.remembered) { appState.vaultStale = true; savedState(true); }
+    updateGate();
+    status(appState.remembered ? "Publisher подключён. Чтобы не входить в него снова, нажмите «Запомнить и Publisher» во вкладке «Вход»." : "Publisher подключён.");
+  } catch (error) {
+    await attempt?.disconnect().catch(() => {});
+    status(appState.loginCancelled ? "Подключение отменено." : errorText(state.lastError ?? error), !appState.loginCancelled);
+  } finally {
+    submit.disabled = false;
+  }
+};
 
 let signingOut = false;
 // Local cleanup always runs, even when Telegram cannot be reached or the
@@ -281,6 +364,7 @@ export async function signOut({ remote, reason }) {
   if (signingOut || !appState.client) return;
   signingOut = true;
   const current = appState.client, owner = appState.account, wipe = $("wipe-local").checked;
+  const sender = appState.sender && appState.sender !== current ? appState.sender : undefined;
   $("logout").disabled = true;
   appState.active?.abort();
   try {
@@ -289,8 +373,8 @@ export async function signOut({ remote, reason }) {
     if (remote) {
       status("Завершаю сеанс Telegram…");
       try {
-        await Promise.race([current.invoke(new Api.auth.LogOut()),
-          new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 15000))]);
+        const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 15000));
+        await Promise.race([Promise.all([current.invoke(new Api.auth.LogOut()), sender?.invoke(new Api.auth.LogOut())]), timeout]);
         confirmed = true;
       } catch {}
     }
@@ -301,6 +385,7 @@ export async function signOut({ remote, reason }) {
     savedState(false);
     resetSession();
     await current.disconnect().catch(() => {});
+    await sender?.disconnect().catch(() => {});
     let wiped = !wipe;
     if (wipe) {
       try {
@@ -324,6 +409,8 @@ export async function signOut({ remote, reason }) {
 
 function resetSession() {
   appState.client = undefined;
+  appState.sender = undefined;
+  appState.shared = false;
   appState.account = undefined;
   appState.recentFolders = []; drawFolders(); $("import-result").textContent = "";
   appState.draftReady = false; appState.dirty = false; clearTimeout(appState.draftTimer); appState.draftVersion++; appState.verified.clear();
@@ -351,6 +438,7 @@ function resetSession() {
   $("resume").hidden = true;
   $("connected").hidden = true;
   $("workspace").hidden = true;
+  updateGate();
   login.hidden = false;
   $("account-title").textContent = "Вход в Telegram";
 }

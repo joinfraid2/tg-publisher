@@ -136,7 +136,7 @@ export async function publish() {
   }catch{status('Не удалось открыть очередь. Проверьте локальное хранилище.',true)}
 }
 async function publishLocked() {
-  if (appState.active || !appState.client) return;
+  if (appState.active || !appState.sender) return;
   if (Date.now() < appState.nextSendAt) {
     status(`Telegram просит подождать ${Math.ceil((appState.nextSendAt - Date.now()) / 1000)} сек.`, true);
     return;
@@ -205,7 +205,7 @@ async function publishLocked() {
       for (const file of files) {
         if (signal.aborted) throw Object.assign(new Error("Stopped"), { definitelyNotSent: true });
         status(`Загружаю фото ${list.length + 1} из ${files.length}…`);
-        list.push(await appState.client.uploadFile({ file: await preparePhoto(file), workers: 1 }));
+        list.push(await appState.sender.uploadFile({ file: await preparePhoto(file), workers: 1 }));
       }
       return list;
     };
@@ -216,7 +216,7 @@ async function publishLocked() {
       approved,
       check:async group=>{
         $('pub-step').textContent='Проверка прав · '+(reviewed.size+1)+' из '+targets.length+' · '+group.title;
-        return checkGroup(appState.client,group,files.length>0);
+        return checkGroup(appState.sender,group,files.length>0);
       },
       rejected: error => error.definitelyNotSent || /^(FLOOD_WAIT|SLOWMODE_WAIT|PEER_FLOOD|CHAT_WRITE_FORBIDDEN|CHAT_SEND_[A-Z_]+_FORBIDDEN|SCHEDULE_DATE_INVALID|SCHEDULE_TOO_MUCH|SEND_AS_PEER_INVALID)(?:_\d+)?$/.test(error.errorMessage ?? ""),
       pause: sig => {
@@ -249,13 +249,13 @@ async function publishLocked() {
         const when = group.when ? Math.floor(group.when / 1000) : undefined;
         let response;
         try {
-          response = await sendPost(appState.client, group, body, stored ?? uploads ?? [], when);
+          response = await sendPost(appState.sender, group, body, stored ?? uploads ?? [], when);
         } catch (error) {
           // Telegram rejected the media before sending: upload fresh copies once.
           if (!files.length || !staleMedia(error)) throw error;
           stored = null;
           uploads = await upload();
-          response = await sendPost(appState.client, group, body, uploads, when);
+          response = await sendPost(appState.sender, group, body, uploads, when);
         }
         if (files.length && !stored) {
           const photosSent = sentPhotos(response);

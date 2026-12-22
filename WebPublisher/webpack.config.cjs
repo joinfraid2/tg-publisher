@@ -2,6 +2,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const webpack = require("webpack");
 
+const { finderKey } = require("./finder-key.cjs");
+
 const output = path.resolve(__dirname, "dist");
 
 module.exports = {
@@ -19,6 +21,8 @@ module.exports = {
   },
   plugins: [
     new webpack.ProvidePlugin({ Buffer: ["buffer", "Buffer"], process: "process/browser" }),
+    // Without the build variables the site offers only sign-in with a personal key.
+    new webpack.DefinePlugin({ __TGMA_FINDER_KEY__: JSON.stringify(finderKey()) }),
     {
       apply(compiler) {
         compiler.hooks.afterEmit.tapPromise("Vision", () => require("./vision-build.cjs")(output));
