@@ -47,6 +47,24 @@ export function setupPwa(busy) {
   }).catch(() => {});
 }
 
+// Which steps to show first. iPadOS reports itself as a Mac with touch.
+const ua = navigator.userAgent;
+const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const android = /Android/.test(ua);
+// Browsers built into Telegram and other apps cannot add a site to the home
+// screen: Android web views carry "; wv)", iOS ones lack "Safari/".
+const inApp = /Telegram|FBAN|FBAV|Instagram|Line\//.test(ua) || (android && /; wv\)/.test(ua)) ||
+  (ios && !/Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua));
+const laterKey = "tgma.installLater", laterFor = 7 * 86400000;
+function postponed() {
+  try { return Date.now() - Number(localStorage.getItem(laterKey) || 0) < laterFor; } catch { return false; }
+}
+
+function showSteps(os) {
+  for (const button of document.querySelectorAll(".install-tabs button")) button.setAttribute("aria-pressed", String(button.dataset.os === os));
+  for (const list of document.querySelectorAll(".install-steps")) list.classList.toggle("active", list.dataset.os === os);
+}
+
 function setupInstall() {
   let prompt = null;
   const help = $("install-help");
@@ -54,19 +72,32 @@ function setupInstall() {
     $("install-app").hidden = !prompt || standalone();
     $("install-now").hidden = !prompt;
     $("install-help-open").hidden = standalone();
+    // Offered on the sign-in screen of phones, and wherever the browser can install.
+    $("install-card").hidden = standalone() || postponed() || !(ios || android || prompt);
   };
   addEventListener("beforeinstallprompt", event => { event.preventDefault(); prompt = event; paint(); });
   addEventListener("appinstalled", () => { prompt = null; paint(); help.open && help.close(); status("Приложение установлено. Его можно открыть с главного экрана или из меню приложений."); });
+  const openHelp = () => {
+    showSteps(ios ? "ios" : android ? "android" : "desktop");
+    $("install-inapp").hidden = !inApp;
+    help.showModal();
+  };
   const install = async () => {
-    if (!prompt) { help.showModal(); return; }
+    if (!prompt) { openHelp(); return; }
     const event = prompt;
     prompt = null; paint();
     await event.prompt();
     await event.userChoice.catch(() => {});
   };
+  for (const button of document.querySelectorAll(".install-tabs button")) button.onclick = () => showSteps(button.dataset.os);
   $("install-app").onclick = install;
   $("install-now").onclick = install;
-  $("install-help-open").onclick = () => help.showModal();
+  $("install-card-go").onclick = install;
+  $("install-card-later").onclick = () => {
+    try { localStorage.setItem(laterKey, String(Date.now())); } catch {}
+    $("install-card").hidden = true;
+  };
+  $("install-help-open").onclick = openHelp;
   $("install-close").onclick = () => help.close();
   paint();
 }

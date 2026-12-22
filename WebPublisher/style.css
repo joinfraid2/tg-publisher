@@ -919,3 +919,20 @@ button.chip-reset{background:none;border-color:transparent;color:#9cc4ff}
 #pub-gate h2{margin-top:0}
 #workspace.gated>:not(.pub-head):not(#pub-gate),#workspace.gated .pub-tools{display:none}
 @media(max-width:650px){#qr-code{width:190px;height:190px;margin:0 auto}#qr-box{justify-content:center}}
+/* Install hint: a card on the sign-in screen and steps for the current device. */
+.install-card{display:grid;grid-template-columns:48px 1fr;gap:12px 14px;align-items:center;margin:0 0 18px;padding:14px;border:1px solid #3b6fd1;border-radius:14px;background:linear-gradient(135deg,#12305e,#0f2346)}
+.install-card[hidden]{display:none}
+.install-card img{border-radius:50%;box-shadow:0 0 0 1.5px #3b82f6aa}
+.install-card strong{display:block;color:#fff}
+.install-card small{display:block;color:#c3d4ef;font-size:13px;margin-top:2px;line-height:1.4}
+.install-card .row{grid-column:1/-1;margin:0;gap:8px}
+.install-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;margin:12px 0 0;border:1px solid #23406b;border-radius:12px;background:#0a1830}
+.install-tabs button{min-height:38px;border:0;border-radius:9px;background:none;color:#a9bddb;font-weight:600;font-size:14px;padding:4px 6px}
+.install-tabs button[aria-pressed=true]{background:#1d4ed8;color:#fff}
+.install-steps{counter-reset:step}
+.install-steps li{position:relative;padding-left:52px}
+.install-steps li::before{counter-increment:step;content:counter(step);position:absolute;left:14px;top:12px;width:26px;height:26px;border-radius:50%;background:#1d4ed8;color:#fff;font-weight:700;font-size:14px;display:grid;place-items:center}
+.install-steps:not(.active){display:none}
+.install-warn{padding:12px 14px;border:1px solid #b7791f;border-radius:12px;background:#3a2a0c;color:#f7e3bd;line-height:1.45}
+.install-warn b{color:#fff}
+.glyph{display:inline-block;padding:0 4px;border:1px solid #4a6ea8;border-radius:5px;font-size:12px}
