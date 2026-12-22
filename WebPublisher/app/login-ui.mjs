@@ -16,8 +16,28 @@ export function readKey(idField, hashField) {
   return Number.isInteger(apiId) && apiId >= 1 && apiId <= 2147483647 && /^[a-f\d]{32}$/i.test(apiHash) ? {apiId, apiHash} : null;
 }
 export function readPhone(input) {
-  const phone = input.value.replace(/[ ()-]/g, "");
+  const phone = plusPhone(input.value).replace(/[ ()-]/g, "");
   return /^\+[1-9]\d{6,14}$/.test(phone) ? phone : null;
+}
+
+// Phone numbers always start with "+": it is added on focus and when a number
+// is typed or pasted without it. Only digits, spaces, brackets and dashes stay.
+export function plusPhone(value) {
+  const rest = value.replace(/[^\d ()-]/g, "").replace(/^[ ()-]+/, "");
+  return rest ? "+" + rest : "";
+}
+function plusField(input) {
+  input.addEventListener("focus", () => { if (!input.value) input.value = "+"; });
+  input.addEventListener("blur", () => { if (input.value === "+") input.value = ""; });
+  input.addEventListener("input", () => {
+    const before = input.value, caret = input.selectionStart ?? before.length;
+    const next = plusPhone(before) || (document.activeElement === input ? "+" : "");
+    if (next === before) return;
+    input.value = next;
+    const shift = next.length - before.length;
+    const at = Math.max(1, Math.min(next.length, caret + shift));
+    try { input.setSelectionRange(at, at); } catch {}
+  });
 }
 
 function base64url(bytes) {
@@ -61,6 +81,8 @@ function setOwn(own) {
 }
 
 export function setupLoginUi() {
+  plusField($("phone"));
+  plusField($("pub-phone"));
   $("mode-phone").onclick = () => setMode(false);
   $("mode-qr").onclick = () => setMode(true);
   for (const button of document.querySelectorAll(".api-help-open")) button.addEventListener("click", () => $("api-help").showModal());
