@@ -2,7 +2,8 @@
 import {drawFolders, updatePhotos, waitNotice, writeDraft} from "./draft.mjs";
 import {$, appState, credential, field, ledger, login, postedAt, saveLocal, selected, status} from "./context.mjs";
 import {seal, unseal, vault} from "../vault.mjs";
-import {Api, TelegramClient, WebSocketTransport} from "teleproto";
+import {Api, TelegramClient} from "teleproto";
+import {LoggedWebSocketTransport, netEvents, netSummary, resetNetLog} from "./net-log.mjs";
 import {StringSession} from "teleproto/sessions/index.js";
 import {loadLocal} from "./sending.mjs";
 import {loadGroups} from "./groups.mjs";
@@ -137,7 +138,7 @@ export async function setupVault(){
 }
 function createClient(session,apiId,apiHash){
   const instance=new TelegramClient(new StringSession(session),apiId,apiHash,{
-    connectionRetries:2,requestRetries:2,floodSleepThreshold:0,transport:new WebSocketTransport()
+    connectionRetries:2,requestRetries:2,floodSleepThreshold:0,transport:new LoggedWebSocketTransport()
   });
   instance.setLogLevel('none');
   return instance;
@@ -248,6 +249,8 @@ const stepLimit = 40000;
 const stepNames = { connect: "подключение", code: "запрос кода", migrate: "переход на другой сервер Telegram", check: "проверка кода", password: "проверка пароля", qr: "подготовка QR-кода", account: "загрузка аккаунта" };
 let activeWatch;
 function watchLogin(attempt) {
+  resetNetLog();
+  $("net-details").hidden = true;
   let timer, current = "connect", connects = 0, stop;
   const stopped = new Promise((_, reject) => { stop = reject; });
   stopped.catch(() => {});
@@ -271,7 +274,19 @@ function watchLogin(attempt) {
   return watch;
 }
 function timeoutText(error) {
-  return `Telegram не ответил за ${stepLimit / 1000} секунд (шаг: ${stepNames[error.loginStep] ?? error.loginStep}). Проверьте интернет, отключите VPN или прокси и попробуйте снова. Если повторяется, войдите по QR-коду.`;
+  const step = error.loginStep, base = `Telegram не ответил за ${stepLimit / 1000} секунд (шаг: ${stepNames[step] ?? step}).`;
+  // Without a connection a QR code does not help: it needs the same connection.
+  if (step === "connect" || step === "migrate" || step === "qr") {
+    showNetDetails();
+    return `${base} ${netSummary()} Проверьте интернет, VPN или прокси. Подробности ниже.`;
+  }
+  return `${base} Проверьте интернет и попробуйте снова. Если повторяется, войдите по QR-коду.`;
+}
+// Technical details for a failed connection: events with times, browser name.
+function showNetDetails() {
+  const box = $("net-details");
+  box.querySelector("pre").textContent = [...netEvents(), "", navigator.userAgent].join("\n");
+  box.hidden = false;
 }
 async function askDuring(watch, kind, info, next, text) {
   watch?.pause();
