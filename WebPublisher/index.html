@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' wss://*.web.telegram.org; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.24</title>
+  <title>TG Market Assistant 1.25</title>
   <link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="./icons/favicon-48.png" sizes="48x48" type="image/png">
   <link rel="manifest" href="./manifest.webmanifest">
@@ -200,7 +200,7 @@
 <dialog id="details"><div class="detail-nav"><button id="back-detail" hidden>← Назад</button><strong class="detail-title" id="detail-title">Объявление</strong><button id="close-detail">Закрыть</button></div><div id="detail-content"></div></dialog>
 <section id="account" hidden class="card" aria-labelledby="account-title">
       <h1 id="account-title">Вход в Telegram</h1>
-      <p>Один аккаунт для поиска и публикации. Группы выбираются отдельно.</p>
+      <p id="account-lead">Один аккаунт для поиска и публикации. Группы выбираются отдельно.</p>
       <form id="unlock" hidden autocomplete="off">
         <label>Локальный пароль<input type="password" id="local-pass" required autocomplete="off"></label>
         <div class="row"><button class="primary" type="submit">Разблокировать</button><button id="forget" type="button">Забыли пароль?</button></div>
@@ -209,15 +209,33 @@
       <p id="vault-status" role="status"></p>
 
       <form id="login" autocomplete="off" hidden>
-        <div class="fields">
-          <label>API ID<input id="api-id" inputmode="numeric" pattern="[0-9]+" required></label>
-          <label>API hash<input id="api-hash" type="password" minlength="32" maxlength="32" required></label>
+        <div class="login-modes" role="group" aria-label="Способ входа">
+          <button type="button" id="mode-phone" aria-pressed="true">По номеру</button>
+          <button type="button" id="mode-qr" aria-pressed="false">По QR-коду</button>
         </div>
-        <label>Телефон<input id="phone" type="tel" placeholder="+7 900 000-00-00" required></label>
+        <div id="own-key">
+          <div class="fields">
+            <label>API ID<input id="api-id" inputmode="numeric" pattern="[0-9]+"></label>
+            <label>API hash<input id="api-hash" type="password" minlength="32" maxlength="32"></label>
+          </div>
+          <p class="hint" id="own-key-note">Свой ключ нужен для публикаций. <button type="button" class="link-button api-help-open">Как получить API ID и hash</button></p>
+        </div>
+        <label id="phone-row">Телефон<input id="phone" type="tel" placeholder="+84 90 000 00 00" autocomplete="tel"></label>
+        <div id="qr-box" hidden>
+          <div id="qr-code" aria-label="QR-код для входа" role="img"></div>
+          <div class="qr-steps">
+            <strong>Отсканируйте код в Telegram на телефоне</strong>
+            <ol><li>Откройте Telegram → Настройки → Устройства.</li><li>Нажмите «Подключить устройство».</li><li>Наведите камеру на этот код.</li></ol>
+            <p class="hint" id="qr-status" role="status">Код обновляется сам каждые 30 секунд.</p>
+            <button type="button" id="qr-cancel">Отменить</button>
+          </div>
+        </div>
+        <p class="hint" id="qr-note" hidden>Сайт открыт на том же телефоне? Войдите по номеру: отсканировать свой же экран не получится.</p>
         <label><input id="remember" type="checkbox"> Запомнить меня на этом устройстве</label>
         <p class="hint">После входа задайте отдельный локальный пароль. Используйте только личное устройство.</p>
-        <div class="row"><button class="primary" type="submit">Войти в Telegram</button>
-          <a href="https://my.telegram.org/" target="_blank" rel="noopener noreferrer">Где взять API ID и hash</a></div>
+        <div class="row"><button class="primary" type="submit" id="login-submit">Войти в Telegram</button>
+          <button type="button" class="link-button" id="own-key-toggle" hidden>Войти со своим API ID</button>
+          <button type="button" class="link-button api-help-open" id="api-help-link">Где взять API ID и hash</button></div>
       </form>
       <div id="connected" hidden><div class="row"><strong id="account-name"></strong><button id="save-session">Запомнить меня</button><button id="lock" hidden>Заблокировать</button><button id="logout">Выйти из Telegram</button></div>
         <label class="wipe"><input id="wipe-local" type="checkbox"> При выходе удалить с этого устройства все данные аккаунта: черновики, шаблоны, журнал, базу объявлений и исправления</label></div>
@@ -230,6 +248,25 @@
           <p class="hint">Подготовьте объявление, отметьте группы и проверьте всё перед отправкой. Без подтверждения ничего не уйдёт.</p></div>
         <div class="row pub-tools"><button id="open-templates">Шаблоны</button><button id="open-schedule">Отложенные</button></div>
       </header>
+      <section id="pub-gate" class="card" hidden aria-labelledby="pub-gate-title">
+        <h2 id="pub-gate-title">Для публикаций нужен свой API ID</h2>
+        <p>Finder работает через общий ключ сайта: он только читает группы. Объявления отправляются от вашего имени, поэтому Publisher подключается через личный ключ. Его создаёт каждый для себя, бесплатно, за пару минут.</p>
+        <ol class="help-steps compact">
+          <li>Откройте <a href="https://my.telegram.org/" target="_blank" rel="noopener noreferrer">my.telegram.org</a> и войдите по номеру. Код придёт сообщением в Telegram.</li>
+          <li>Откройте «API development tools» и создайте приложение: любые латинские слова в App title и Short name, платформа Web.</li>
+          <li>Скопируйте «App api_id» и «App api_hash» в поля ниже.</li>
+        </ol>
+        <p><button type="button" class="link-button api-help-open">Подробная инструкция и решение проблем</button></p>
+        <form id="pub-key-form" autocomplete="off">
+          <div class="fields">
+            <label>API ID<input id="pub-api-id" inputmode="numeric" pattern="[0-9]+" required></label>
+            <label>API hash<input id="pub-api-hash" type="password" minlength="32" maxlength="32" required></label>
+          </div>
+          <label id="pub-phone-row" hidden>Телефон<input id="pub-phone" type="tel" placeholder="+84 90 000 00 00" autocomplete="tel"></label>
+          <div class="row"><button class="primary" type="submit" id="pub-key-submit">Подключить Publisher</button></div>
+          <p class="hint">Telegram пришлёт код ещё раз: это второй вход в тот же аккаунт, только для публикаций. В Telegram → Настройки → Устройства появится второй сеанс.</p>
+        </form>
+      </section>
       <div class="columns pub-columns">
         <section class="card pub-step" aria-labelledby="draft-title">
           <div class="step-head"><h2 id="draft-title"><span class="step-n" aria-hidden="true">1</span>Объявление</h2>
@@ -309,6 +346,26 @@
 </main>
   <noscript><p class="boot-status">Включите JavaScript для работы с Telegram.</p></noscript>
 
+  <dialog id="api-help" aria-labelledby="api-help-title">
+    <form method="dialog" class="api-help">
+      <h2 id="api-help-title">Как получить API ID и hash</h2>
+      <p class="hint">Это бесплатно и занимает пару минут. Ключ создаётся один раз и подходит для всех ваших устройств.</p>
+      <ol class="help-steps">
+        <li><strong>Откройте <a href="https://my.telegram.org/" target="_blank" rel="noopener noreferrer">my.telegram.org</a></strong> и введите номер телефона с кодом страны, например +84 90 000 00 00.</li>
+        <li><strong>Введите код подтверждения.</strong> Он придёт не по SMS, а сообщением от «Telegram» в самом приложении.</li>
+        <li><strong>Нажмите «API development tools».</strong></li>
+        <li><strong>Заполните форму, если она появилась.</strong> App title и Short name — любые латинские слова, например My Market и mymarket. Platform — Web. Остальное можно не заполнять. Нажмите «Create application».</li>
+        <li><strong>Скопируйте «App api_id» и «App api_hash»</strong> в поля API ID и API hash здесь.</li>
+      </ol>
+      <details><summary>Не получается?</summary>
+        <ul class="help-faq">
+          <li>Код не приходит: проверьте чат «Telegram» в приложении, а не SMS. Номер вводите с «+» и кодом страны.</li>
+          <li>При создании пишет «ERROR»: отключите VPN или блокировщик рекламы, поменяйте Short name на другое слово и попробуйте снова. Иногда помогает другой браузер.</li>
+          <li>Никому не пересылайте API hash и коды Telegram.</li>
+        </ul></details>
+      <div class="row"><a class="secondary" href="https://my.telegram.org/" target="_blank" rel="noopener noreferrer">Открыть my.telegram.org</a><button class="primary" value="close">Понятно</button></div>
+    </form>
+  </dialog>
   <dialog id="credential">
     <form id="credential-form" autocomplete="off">
       <h2 id="credential-title"></h2><p id="credential-hint"></p>

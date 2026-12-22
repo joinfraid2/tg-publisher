@@ -3,6 +3,11 @@
 export const appState = {
   account: undefined,
   client: undefined,
+  // Client for publishing. Equals `client` unless the account signed in with
+  // the shared Finder key; then it is a second session with a personal key.
+  sender: undefined,
+  shared: false,
+  vaultStale: false,
   nextSendAt: 0,
   loginCancelled: false,
   market: undefined,

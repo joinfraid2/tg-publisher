@@ -111,7 +111,7 @@ async function editScheduled(entry,group){
   if(!confirm(question))return;
   if(future){
     if(!group||!entry.ids.length||entry.date<=Date.now()+10000)throw Error('Проверьте задание в Telegram. До отправки слишком мало времени или нет доступа.');
-    await cancelScheduled(appState.client,group,entry.ids);
+    await cancelScheduled(appState.sender,group,entry.ids);
     entry.cancelled=true;
     await saveLocal('schedules',appState.stagedSchedules);
     renderSaved();
@@ -153,7 +153,7 @@ function renderSaved() {
             try {
               scheduledTimes(date, 1, 1);
               if (entry.cancelled || entry.date <= Date.now()) throw new Error("Задание больше не ожидает отправки.");
-              await rescheduleMessage(appState.client, group, entry.ids[0], date);
+              await rescheduleMessage(appState.sender, group, entry.ids[0], date);
               entry.date = date;
               await saveLocal("schedules", appState.stagedSchedules);
               $("reschedule-fields").hidden = true;
@@ -171,7 +171,7 @@ function renderSaved() {
           if (!window.confirm("Убрать отложенные сообщения из этой группы?")) return;
           cancel.disabled = true;
           try {
-            await cancelScheduled(appState.client, group, entry.ids);
+            await cancelScheduled(appState.sender, group, entry.ids);
             entry.cancelled = true;
             await saveLocal("schedules", appState.stagedSchedules);
             renderSaved();

@@ -1,5 +1,6 @@
 // Entry point: wires the screens together and starts the app.
 import {setupPwa} from "./pwa.mjs";
+import {setupLoginUi} from "./login-ui.mjs";
 import {loading} from "../progress.mjs";
 import {$, appState, login, status} from "./context.mjs";
 import {authLost, canStartApp, setupVault, signIn, signOut} from "./session.mjs";
@@ -33,6 +34,7 @@ function startApp() {
   publisherTools();setupGuide();
   // Updates wait while a queue is sending or Finder is loading.
   setupPwa(() => Boolean(appState.active) || loading());
+  setupLoginUi();
   setupVault();
   login.addEventListener("submit", signIn);
   $("search").addEventListener("input", renderGroups);
