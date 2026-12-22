@@ -27,6 +27,10 @@ must preserve these boundaries.
   Telegram cannot be reached. Treat AUTH_KEY_UNREGISTERED, SESSION_REVOKED and
   similar codes as a lost session: delete the saved copy and return to sign-in.
 - Never publish a build made with `TGMA_SKIP_VISION=1`.
+- The service worker may cache only the app's own static files. Never cache
+  responses that contain Telegram data, listings, drafts or sign-in data, and
+  never apply an update without the person's action: a reload ends a session
+  that was not saved.
 
 References: [defensive CI review checklist](https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/main/skills/implementing-devsecops-security-scanning/SKILL.md),
 [OWASP browser storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html),
