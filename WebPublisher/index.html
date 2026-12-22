@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' wss://*.web.telegram.org; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.28</title>
+  <title>TG Market Assistant 1.29</title>
   <link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="./icons/favicon-48.png" sizes="48x48" type="image/png">
   <link rel="manifest" href="./manifest.webmanifest">
@@ -255,6 +255,9 @@
         <p class="hint" id="qr-note" hidden>Сайт открыт на том же телефоне? Войдите по номеру: отсканировать свой же экран не получится.</p>
         <label><input id="remember" type="checkbox"> Запомнить меня на этом устройстве</label>
         <p class="hint">После входа задайте отдельный локальный пароль. Используйте только личное устройство.</p>
+        <details id="net-details" class="net-details" hidden><summary>Подробности подключения</summary>
+          <p class="hint">Пришлите снимок этого блока разработчику. Здесь только адреса серверов Telegram, события и коды, без номера и кодов входа.</p>
+          <pre></pre></details>
         <div class="row"><button class="primary" type="submit" id="login-submit">Войти в Telegram</button>
           <button type="button" id="login-cancel" hidden>Отменить</button>
           <button type="button" class="link-button" id="own-key-toggle" hidden>Войти со своим API ID</button>

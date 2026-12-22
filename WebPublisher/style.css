@@ -936,3 +936,6 @@ button.chip-reset{background:none;border-color:transparent;color:#9cc4ff}
 .install-warn{padding:12px 14px;border:1px solid #b7791f;border-radius:12px;background:#3a2a0c;color:#f7e3bd;line-height:1.45}
 .install-warn b{color:#fff}
 .glyph{display:inline-block;padding:0 4px;border:1px solid #4a6ea8;border-radius:5px;font-size:12px}
+.net-details{margin:4px 0 12px;padding:10px 12px;border:1px solid #23406b;border-radius:12px;background:#0a1830}
+.net-details[hidden]{display:none}
+.net-details pre{margin:8px 0 0;white-space:pre-wrap;word-break:break-word;font-size:12px;line-height:1.45;color:#c3d4ef}
