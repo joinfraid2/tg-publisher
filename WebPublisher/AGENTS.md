@@ -35,3 +35,8 @@ must preserve these boundaries.
 References: [defensive CI review checklist](https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/main/skills/implementing-devsecops-security-scanning/SKILL.md),
 [OWASP browser storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html),
 [GitHub Actions secure use](https://docs.github.com/en/actions/reference/security/secure-use).
+
+Cloudflare static assets redirect `/index.html` to `/`. The service worker must
+store and serve a non-redirected copy for navigations; a redirected response
+makes every visit after the first fail. Test the worker against a server that
+redirects the same way.
