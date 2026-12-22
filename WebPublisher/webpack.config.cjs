@@ -22,7 +22,7 @@ module.exports = {
   plugins: [
     new webpack.ProvidePlugin({ Buffer: ["buffer", "Buffer"], process: "process/browser" }),
     // Without the build variables the site offers only sign-in with a personal key.
-    new webpack.DefinePlugin({ __TGMA_FINDER_KEY__: JSON.stringify(finderKey()) }),
+    new webpack.DefinePlugin({ __TGMA_FINDER_KEY__: JSON.stringify(finderKey()), __TGMA_VERSION__: JSON.stringify(require("./package.json").version) }),
     {
       apply(compiler) {
         compiler.hooks.afterEmit.tapPromise("Vision", () => require("./vision-build.cjs")(output));
