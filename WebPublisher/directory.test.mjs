@@ -15,7 +15,7 @@ test('directory links by active public name, never by display title',()=>{
 import {cities,cityGroups,defaultCity} from './directory.mjs';
 test('city directories partition the catalog and include places to start',()=>{
  assert.equal(defaultCity,'Нячанг');
- assert.equal(cityGroups(defaultCity).length,30);
+ assert.equal(cityGroups(defaultCity).length,41);
  for(const city of ['Далат','Дананг','Ханой','Хошимин','Хойан','Фукуок','Муйне']){
    assert.ok(cities.includes(city));
    assert.ok(cityGroups(city).some(e=>e.start&&e.tags.includes('Барахолки')));
