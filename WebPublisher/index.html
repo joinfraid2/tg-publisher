@@ -7,7 +7,8 @@
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' wss://*.web.telegram.org; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
   <title>TG Market Assistant 1.23</title>
-  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="./icons/favicon-48.png" sizes="48x48" type="image/png">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
   <meta name="theme-color" content="#0b1a33">
@@ -22,7 +23,7 @@
   <p id="boot-status" class="boot-status" role="status" hidden></p>
   <main id="app" hidden inert>
     <header class="masthead">
-      <a class="brand" id="brand" href="./" aria-label="TG Market Assistant"><img src="./icon.svg" width="38" height="38" alt="">TG Market Assistant</a>
+      <a class="brand" id="brand" href="./" aria-label="TG Market Assistant"><img src="./icons/logo-head-96.png" width="38" height="38" alt="">TG Market Assistant</a>
       <nav id="tabs" class="row tabs" hidden><button id="find-tab">Finder</button><button id="sell-tab">Publisher</button><button id="me-tab">Вход</button></nav><details class="extras"><summary>Помощь</summary><div><button id="dir-open">Каталог групп</button><button id="how">Как пользоваться</button><button id="install-app" hidden>Установить приложение</button><button id="install-help-open">Как установить на телефон</button><a class="secondary" href="https://github.com/joinfraid2/tg-publisher/releases/latest">Версия для Windows</a>
     </div></details></header>
     <aside id="load-box" hidden aria-label="Ход загрузки">
@@ -72,7 +73,7 @@
     <dialog id="guide" aria-labelledby="guide-title">
 <div class="row spread"><b id="step"></b><button id="skip">Закрыть</button></div>
 <section id="welcome" class="welcome" hidden aria-labelledby="welcome-title">
-  <img src="./icon.svg" alt="" width="64" height="64">
+  <img src="./icons/logo-256.png" alt="" width="128" height="128">
   <h2 id="welcome-title">TG Market Assistant</h2>
   <p class="welcome-lead">Барахолки Telegram в одном окне</p>
   <ul class="welcome-list">

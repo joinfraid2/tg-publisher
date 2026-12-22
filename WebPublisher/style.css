@@ -891,3 +891,7 @@ button.chip-reset{background:none;border-color:transparent;color:#9cc4ff}
 @media(max-width:780px){.update-box{left:12px;right:12px;width:auto;bottom:calc(76px + env(safe-area-inset-bottom))}.update-actions{width:100%}.update-actions button{flex:1}}
 @media(display-mode:standalone){.masthead{padding-top:max(10px,env(safe-area-inset-top))}}
 .extras>div>:is(button,a){width:100%}
+/* Dragon logo: round, with a thin ring in the accent colour. */
+.brand img{border-radius:50%;box-shadow:0 0 0 1.5px #3b82f6aa}
+.welcome img{width:128px;height:128px;margin-bottom:6px;border-radius:50%;box-shadow:0 10px 30px #0008}
+@media(max-width:650px){.welcome img{width:104px;height:104px}}

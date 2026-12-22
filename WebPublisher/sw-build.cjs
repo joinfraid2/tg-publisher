@@ -5,8 +5,9 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 
 module.exports = function buildServiceWorker(output) {
-  const shell = ["index.html", "app.js", "style.css", "icon.svg", "manifest.webmanifest",
-    "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png"];
+  const shell = ["index.html", "app.js", "style.css", "manifest.webmanifest",
+    "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png",
+    "icons/logo-256.png", "icons/logo-head-96.png", "icons/favicon-32.png", "icons/favicon-48.png"];
   const hashed = [...shell, "vision.js", ...fs.readdirSync(path.join(output, "fonts")).map(name => "fonts/" + name)];
   const hash = crypto.createHash("sha256");
   for (const name of hashed) {
