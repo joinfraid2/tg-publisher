@@ -4,6 +4,9 @@ import {$, appState, credential, field, ledger, login, postedAt, saveLocal, sele
 import {seal, unseal, vault} from "../vault.mjs";
 import {Api, TelegramClient} from "teleproto";
 import {LoggedWebSocketTransport, netEvents, netSummary, resetNetLog} from "./net-log.mjs";
+import {deviceInfo} from "../device-info.mjs";
+/* global __TGMA_VERSION__ */
+const device = deviceInfo(navigator, typeof __TGMA_VERSION__ === "string" ? __TGMA_VERSION__.replace(/\.0$/, "") : "");
 import {StringSession} from "teleproto/sessions/index.js";
 import {loadLocal} from "./sending.mjs";
 import {loadGroups} from "./groups.mjs";
@@ -138,7 +141,7 @@ export async function setupVault(){
 }
 function createClient(session,apiId,apiHash){
   const instance=new TelegramClient(new StringSession(session),apiId,apiHash,{
-    connectionRetries:2,requestRetries:2,floodSleepThreshold:0,transport:new LoggedWebSocketTransport()
+    connectionRetries:2,requestRetries:2,floodSleepThreshold:0,transport:new LoggedWebSocketTransport(),...device
   });
   instance.setLogLevel('none');
   return instance;
