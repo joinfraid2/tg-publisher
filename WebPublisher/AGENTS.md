@@ -46,3 +46,8 @@ Cloudflare static assets redirect `/index.html` to `/`. The service worker must
 store and serve a non-redirected copy for navigations; a redirected response
 makes every visit after the first fail. Test the worker against a server that
 redirects the same way.
+
+The Telegram library encrypts with WebAssembly when it may. Keep
+`'wasm-unsafe-eval'` in `script-src` (meta tag and `_headers`): without it
+Chrome falls back to JavaScript, but Safari throws an error the library does
+not expect and sign-in hangs after the socket opens. Never add `'unsafe-eval'`.
