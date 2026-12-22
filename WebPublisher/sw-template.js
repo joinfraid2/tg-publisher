@@ -10,8 +10,22 @@ const SHELL = __ASSETS__;
 // Large or optional files: cached on first use, within the same version.
 const LAZY = [/\/vision\.js$/, /\/fonts\//];
 
+// Cloudflare answers /index.html with a redirect to /. A navigation must never
+// get a redirected response (the browser rejects it), so a clean copy is kept.
+async function clean(response) {
+  if (!response.redirected) return response;
+  return new Response(await response.blob(), { status: response.status, statusText: response.statusText, headers: response.headers });
+}
+
 self.addEventListener("install", event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL.map(url => new Request(url, { cache: "reload" })))));
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await Promise.all(SHELL.map(async url => {
+      const response = await fetch(new Request(url, { cache: "reload" }));
+      if (!response.ok) throw new Error("Не удалось загрузить " + url);
+      await cache.put(url, await clean(response));
+    }));
+  })());
 });
 
 self.addEventListener("activate", event => {
@@ -44,7 +58,11 @@ self.addEventListener("fetch", event => {
   }
   // Pages always come from this version, so index.html and app.js match.
   if (request.mode === "navigate") {
-    event.respondWith(caches.match("./index.html").then(response => response || fetch(request)));
+    event.respondWith((async () => {
+      const cached = await caches.match("./index.html");
+      if (cached) return clean(cached);
+      return fetch(request);
+    })());
     return;
   }
   event.respondWith((async () => {
