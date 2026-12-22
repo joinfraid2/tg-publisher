@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' wss://*.web.telegram.org; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.25</title>
+  <title>TG Market Assistant 1.26</title>
   <link rel="icon" href="./icons/favicon-32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="./icons/favicon-48.png" sizes="48x48" type="image/png">
   <link rel="manifest" href="./manifest.webmanifest">
@@ -38,12 +38,29 @@
       <div class="update-actions"><button id="update-later" type="button">Позже</button><button id="update-now" class="primary" type="button">Обновить</button></div>
     </aside>
     <dialog id="install-help" aria-labelledby="install-title">
-      <div class="row spread"><h2 id="install-title">Установить как приложение</h2><button id="install-close" type="button">Закрыть</button></div>
-      <p class="hint">Приложение откроется отдельным окном со своей иконкой, без адресной строки. Данные останутся в этом браузере, как и сейчас.</p>
-      <ol class="install-steps">
-        <li><b>Android, Chrome</b><span>Меню ⋮ → «Установить приложение» или «Добавить на главный экран».</span></li>
-        <li><b>iPhone и iPad, Safari</b><span>Кнопка «Поделиться» внизу экрана → «На экран «Домой»» → «Добавить».</span></li>
-        <li><b>Компьютер, Chrome или Edge</b><span>Значок установки справа в адресной строке или меню → «Установить TG Market Assistant».</span></li>
+      <div class="row spread"><h2 id="install-title">Иконка на главном экране</h2><button id="install-close" type="button">Закрыть</button></div>
+      <p class="hint">TG Market откроется как обычное приложение: со своей иконкой, отдельным окном и без адресной строки. Данные останутся в этом браузере.</p>
+      <p class="install-warn" id="install-inapp" hidden><b>Сайт открыт внутри Telegram или другого приложения.</b> Отсюда установить не получится. Нажмите «⋯» или «⋮» вверху и выберите «Открыть в браузере» (Safari на iPhone, Chrome на Android), затем повторите шаги ниже.</p>
+      <div class="install-tabs" role="group" aria-label="Устройство">
+        <button type="button" data-os="ios" aria-pressed="false">iPhone, iPad</button>
+        <button type="button" data-os="android" aria-pressed="false">Android</button>
+        <button type="button" data-os="desktop" aria-pressed="false">Компьютер</button>
+      </div>
+      <ol class="install-steps" data-os="ios">
+        <li><b>Откройте сайт в Safari</b><span>В Chrome на iPhone тоже работает: кнопка «Поделиться» справа от адреса.</span></li>
+        <li><b>Нажмите «Поделиться»</b><span>Квадрат со стрелкой вверх <span class="glyph" aria-hidden="true">⬆︎</span> внизу экрана. На iPad он вверху справа.</span></li>
+        <li><b>Выберите «На экран «Домой»»</b><span>Если пункта не видно, прокрутите список вниз или нажмите «Ещё».</span></li>
+        <li><b>Нажмите «Добавить»</b><span>Иконка с драконом появится на главном экране. Открывайте TG Market с неё.</span></li>
+      </ol>
+      <ol class="install-steps" data-os="android">
+        <li><b>Откройте сайт в Chrome</b><span>Если появилась кнопка «Установить сейчас» ниже, просто нажмите её.</span></li>
+        <li><b>Откройте меню ⋮</b><span>Три точки справа вверху.</span></li>
+        <li><b>Выберите «Установить приложение»</b><span>В некоторых версиях пункт называется «Добавить на главный экран». В Samsung Internet: меню ≡ → «Добавить страницу на» → «Главный экран».</span></li>
+        <li><b>Подтвердите «Установить»</b><span>Иконка появится на главном экране и в списке приложений.</span></li>
+      </ol>
+      <ol class="install-steps" data-os="desktop">
+        <li><b>Chrome или Edge</b><span>Значок установки справа в адресной строке или меню → «Установить TG Market Assistant».</span></li>
+        <li><b>Safari на Mac</b><span>Меню «Файл» → «Добавить в Dock».</span></li>
       </ol>
       <p class="hint">Новые объявления загружаются, пока приложение открыто. Без интернета откроется интерфейс и сохранённая база.</p>
       <div class="row"><button id="install-now" class="primary" type="button" hidden>Установить сейчас</button></div>
@@ -200,6 +217,11 @@
 <dialog id="details"><div class="detail-nav"><button id="back-detail" hidden>← Назад</button><strong class="detail-title" id="detail-title">Объявление</strong><button id="close-detail">Закрыть</button></div><div id="detail-content"></div></dialog>
 <section id="account" hidden class="card" aria-labelledby="account-title">
       <h1 id="account-title">Вход в Telegram</h1>
+      <div id="install-card" class="install-card" hidden>
+        <img src="./icons/logo-head-96.png" alt="" width="48" height="48">
+        <div><strong>Установите TG Market на телефон</strong><small>Иконка на главном экране, открывается как приложение. Это бесплатно и занимает 10 секунд.</small></div>
+        <div class="row"><button id="install-card-go" class="primary" type="button">Как установить</button><button id="install-card-later" type="button">Не сейчас</button></div>
+      </div>
       <p id="account-lead">Один аккаунт для поиска и публикации. Группы выбираются отдельно.</p>
       <form id="unlock" hidden autocomplete="off">
         <label>Локальный пароль<input type="password" id="local-pass" required autocomplete="off"></label>
