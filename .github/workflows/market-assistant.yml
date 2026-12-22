@@ -34,8 +34,11 @@ jobs:
       - run: npm test
       - name: Build with verified MobileNet weights
         run: npm run build
-      - name: Check security headers are part of the build
-        run: grep -q "frame-ancestors 'none'" dist/_headers
+      - name: Check security headers and app files are part of the build
+        run: |
+          grep -q "frame-ancestors 'none'" dist/_headers
+          test -f dist/manifest.webmanifest && test -f dist/icons/icon-512.png
+          grep -q 'const VERSION = "[0-9a-f]\{12\}"' dist/sw.js
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: TG-Market-Assistant-dist

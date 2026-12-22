@@ -5,9 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' wss://*.web.telegram.org; worker-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>TG Market Assistant 1.22</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' wss://*.web.telegram.org; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>TG Market Assistant 1.23</title>
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <meta name="theme-color" content="#0b1a33">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="TG Market">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
 </head>
@@ -16,7 +23,7 @@
   <main id="app" hidden inert>
     <header class="masthead">
       <a class="brand" id="brand" href="./" aria-label="TG Market Assistant"><img src="./icon.svg" width="38" height="38" alt="">TG Market Assistant</a>
-      <nav id="tabs" class="row tabs" hidden><button id="find-tab">Finder</button><button id="sell-tab">Publisher</button><button id="me-tab">Вход</button></nav><details class="extras"><summary>Помощь</summary><div><button id="dir-open">Каталог групп</button><button id="how">Как пользоваться</button><a class="secondary" href="https://github.com/joinfraid2/tg-publisher/releases/latest">Версия для Windows</a>
+      <nav id="tabs" class="row tabs" hidden><button id="find-tab">Finder</button><button id="sell-tab">Publisher</button><button id="me-tab">Вход</button></nav><details class="extras"><summary>Помощь</summary><div><button id="dir-open">Каталог групп</button><button id="how">Как пользоваться</button><button id="install-app" hidden>Установить приложение</button><button id="install-help-open">Как установить на телефон</button><a class="secondary" href="https://github.com/joinfraid2/tg-publisher/releases/latest">Версия для Windows</a>
     </div></details></header>
     <aside id="load-box" hidden aria-label="Ход загрузки">
       <div class="load-head"><b id="load-title" role="status"></b><span id="load-percent" class="load-percent" aria-hidden="true"></span><button id="load-close" type="button" hidden>Закрыть</button></div>
@@ -25,6 +32,21 @@
       <small id="load-hint"></small>
     </aside>
     <p id="app-status" class="status" role="status">Загружаю веб-версию…</p>
+    <aside id="update-box" class="update-box" hidden aria-label="Обновление приложения">
+      <div><strong>Доступна новая версия</strong><small id="update-note">Обновление займёт пару секунд.</small></div>
+      <div class="update-actions"><button id="update-later" type="button">Позже</button><button id="update-now" class="primary" type="button">Обновить</button></div>
+    </aside>
+    <dialog id="install-help" aria-labelledby="install-title">
+      <div class="row spread"><h2 id="install-title">Установить как приложение</h2><button id="install-close" type="button">Закрыть</button></div>
+      <p class="hint">Приложение откроется отдельным окном со своей иконкой, без адресной строки. Данные останутся в этом браузере, как и сейчас.</p>
+      <ol class="install-steps">
+        <li><b>Android, Chrome</b><span>Меню ⋮ → «Установить приложение» или «Добавить на главный экран».</span></li>
+        <li><b>iPhone и iPad, Safari</b><span>Кнопка «Поделиться» внизу экрана → «На экран «Домой»» → «Добавить».</span></li>
+        <li><b>Компьютер, Chrome или Edge</b><span>Значок установки справа в адресной строке или меню → «Установить TG Market Assistant».</span></li>
+      </ol>
+      <p class="hint">Новые объявления загружаются, пока приложение открыто. Без интернета откроется интерфейс и сохранённая база.</p>
+      <div class="row"><button id="install-now" class="primary" type="button" hidden>Установить сейчас</button></div>
+    </dialog>
 
     <dialog id="suggest" aria-labelledby="suggest-title">
       <div class="row spread"><h2 id="suggest-title">Предложить группу</h2><button id="suggest-close">Закрыть</button></div>
