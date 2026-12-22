@@ -46,22 +46,43 @@ export function errorText(error) {
     CHAT_SEND_PHOTOS_FORBIDDEN: "В этой группе нельзя отправлять фотографии.",
     TOPIC_CLOSED: "Тема в этой группе закрыта.",
     CHAT_RESTRICTED: "Отправка в эту группу ограничена.",
+    CODE_INVALID: "Код из письма не подошёл.",
+    EMAIL_INVALID: "Telegram не принял этот адрес почты.",
+    EMAIL_NOT_ALLOWED: "Telegram не разрешил использовать этот адрес почты.",
+    EMAIL_VERIFY_EXPIRED: "Код из письма истёк. Начните вход заново.",
+    EMAIL_HASH_EXPIRED: "Код из письма истёк. Начните вход заново.",
+    PHONE_NUMBER_UNOCCUPIED: "Этот номер не зарегистрирован в Telegram. Сначала создайте аккаунт в приложении Telegram.",
+    PHONE_NUMBER_FLOOD: "Слишком много запросов кода для этого номера. Попробуйте позже.",
+    API_ID_PUBLISHED_FLOOD: "Telegram заблокировал этот API ID. Создайте новый на my.telegram.org.",
+    UPDATE_APP_TO_LOGIN: "Telegram разрешает вход в этот аккаунт только из официального приложения.",
   };
-  return Object.hasOwn(messages, code) ? messages[code] : "Telegram не завершил запрос. Проверьте соединение и попробуйте снова.";
+  if (Object.hasOwn(messages, code)) return messages[code];
+  // Steps the web version cannot complete, reported by the Telegram library.
+  if (/payment/i.test(error?.message)) return "Telegram требует платную отправку кода для этого номера. Войдите в него из официального приложения Telegram.";
+  // Unknown Telegram codes are shown as is, so the cause can be found.
+  if (typeof code === "string" && /^[A-Z0-9_]{3,60}$/.test(code)) return "Telegram отклонил запрос: " + code + ".";
+  return "Telegram не завершил запрос. Проверьте соединение и попробуйте снова.";
 }
 
 let retryNote = "";
-function askCredential(password, viaApp) {
-  $("credential-title").textContent = password ? "Облачный пароль" : "Код подтверждения";
-  $("credential-label").textContent = password ? "Пароль Telegram" : "Код Telegram";
-  $("credential-hint").textContent = (retryNote ? retryNote + " " : "") + (password ? "Введите пароль двухэтапной защиты."
-    : viaApp ? "Код пришёл в служебное сообщение в приложении Telegram."
-      : "Введите код, который отправил Telegram.");
+// kind: "code", "password", "email" (address for a new login email) or
+// "emailCode" (code that Telegram sent to the login email).
+function askCredential(kind, info = {}) {
+  const password = kind === "password";
+  const texts = {
+    code: ["Код подтверждения", "Код Telegram", info.viaApp ? "Код пришёл в служебное сообщение в приложении Telegram." : "Введите код, который отправил Telegram."],
+    password: ["Облачный пароль", "Пароль Telegram", "Введите пароль двухэтапной защиты."],
+    email: ["Почта для входа", "Адрес почты", "Telegram просит привязать почту для входа в этот аккаунт. На неё придёт код."],
+    emailCode: ["Код из письма", "Код из письма", "Telegram отправил код на почту " + (info.emailPattern || "аккаунта") + "."],
+  }[kind];
+  $("credential-title").textContent = texts[0];
+  $("credential-label").textContent = texts[1];
+  $("credential-hint").textContent = (retryNote ? retryNote + " " : "") + texts[2];
   $("credential-hint").dataset.error = String(Boolean(retryNote));
   retryNote = "";
-  field.type = password ? "password" : "text";
-  field.inputMode = password ? "text" : "numeric";
-  field.autocomplete = password ? "off" : "one-time-code";
+  field.type = password ? "password" : kind === "email" ? "email" : "text";
+  field.inputMode = password ? "text" : kind === "email" ? "email" : "numeric";
+  field.autocomplete = password ? "off" : kind === "email" ? "email" : "one-time-code";
   field.value = "";
   return new Promise(resolve => {
     const done = event => {
@@ -224,12 +245,16 @@ export async function signIn(event) {
     status("Подключаюсь к Telegram…");
     await attempt.start({
       phoneNumber: async () => phone,
-      phoneCode: viaApp => askCredential(false, viaApp),
-      password: () => askCredential(true),
+      phoneCode: viaApp => askCredential("code", { viaApp }),
+      password: () => askCredential("password"),
+      // Accounts with a login email get the code by email; some accounts must
+      // first add an email before Telegram sends any code.
+      emailAddress: () => askCredential("email"),
+      emailVerification: options => askCredential("emailCode", options),
       onError: error => {
         // A mistyped code or password is asked again with the same code.
         // Restarting would request a new code and can trigger Telegram limits.
-        if (!appState.loginCancelled && /^(PHONE_CODE_INVALID|PASSWORD_HASH_INVALID)$/.test(error?.errorMessage) && ++retries < 5) {
+        if (!appState.loginCancelled && /^(PHONE_CODE_INVALID|PASSWORD_HASH_INVALID|CODE_INVALID|EMAIL_INVALID)$/.test(error?.errorMessage) && ++retries < 5) {
           retryNote = errorText(error) + " Попробуйте ещё раз.";
           return false;
         }
