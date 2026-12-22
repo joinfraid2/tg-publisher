@@ -70,6 +70,7 @@ let retryNote = "";
 // kind: "code", "password", "email" (address for a new login email) or
 // "emailCode" (code that Telegram sent to the login email).
 function askCredential(kind, info = {}) {
+  if (appState.loginCancelled) return Promise.resolve("");
   const password = kind === "password";
   const texts = {
     code: ["Код подтверждения", "Код Telegram", info.viaApp ? "Код пришёл в служебное сообщение в приложении Telegram." : "Введите код, который отправил Telegram."],
@@ -241,14 +242,52 @@ $('lock').onclick=()=>{
 };
 
 // Callbacks shared by every phone sign-in: code, cloud password and email.
-function codeSteps(state) {
+// Steps of a sign-in shown in the status line. Waiting for Telegram is limited
+// per step; time spent typing a code or scanning a QR code does not count.
+const stepLimit = 40000;
+const stepNames = { connect: "подключение", code: "запрос кода", migrate: "переход на другой сервер Telegram", check: "проверка кода", password: "проверка пароля", qr: "подготовка QR-кода", account: "загрузка аккаунта" };
+let activeWatch;
+function watchLogin(attempt) {
+  let timer, current = "connect", connects = 0, stop;
+  const stopped = new Promise((_, reject) => { stop = reject; });
+  stopped.catch(() => {});
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => stop(Object.assign(new Error("Login timeout"), { loginStep: current })), stepLimit);
+  };
+  const watch = {
+    step(name, text) { current = name; status(text); arm(); },
+    pause() { clearTimeout(timer); },
+    cancel() { appState.loginCancelled = true; clearTimeout(timer); stop(new Error("AUTH_USER_CANCEL")); },
+    // The library keeps no timeout of its own, so the flow is raced against the watch.
+    run(flow) { flow.catch(() => {}); return Promise.race([flow, stopped]); },
+    done() { clearTimeout(timer); if (activeWatch === watch) activeWatch = undefined; },
+  };
+  // A second connection during sign-in means Telegram moved the account to another data center.
+  attempt.onConnecting?.(() => {
+    if (++connects > 1) watch.step("migrate", "Переключаюсь на другой сервер Telegram…");
+  });
+  activeWatch = watch;
+  return watch;
+}
+function timeoutText(error) {
+  return `Telegram не ответил за ${stepLimit / 1000} секунд (шаг: ${stepNames[error.loginStep] ?? error.loginStep}). Проверьте интернет, отключите VPN или прокси и попробуйте снова. Если повторяется, войдите по QR-коду.`;
+}
+async function askDuring(watch, kind, info, next, text) {
+  watch?.pause();
+  const value = await askCredential(kind, info);
+  if (value) watch?.step(next, text);
+  return value;
+}
+
+function codeSteps(state, watch) {
   return {
-    phoneCode: viaApp => askCredential("code", { viaApp }),
-    password: () => askCredential("password"),
+    phoneCode: viaApp => askDuring(watch, "code", { viaApp }, "check", "Проверяю код…"),
+    password: () => askDuring(watch, "password", {}, "password", "Проверяю пароль…"),
     // Accounts with a login email get the code by email; some accounts must
     // first add an email before Telegram sends any code.
-    emailAddress: () => askCredential("email"),
-    emailVerification: options => askCredential("emailCode", options),
+    emailAddress: () => askDuring(watch, "email", {}, "code", "Отправляю код на почту…"),
+    emailVerification: options => askDuring(watch, "emailCode", options, "check", "Проверяю код…"),
     onError: error => {
       // A mistyped code or password is asked again with the same code.
       // Restarting would request a new code and can trigger Telegram limits.
@@ -264,15 +303,18 @@ function codeSteps(state) {
 }
 
 let qrAbort;
-$("qr-cancel").onclick = () => { appState.loginCancelled = true; qrAbort?.abort(); };
+$("qr-cancel").onclick = () => { activeWatch?.cancel(); qrAbort?.abort(); };
+$("login-cancel").onclick = () => activeWatch?.cancel();
+$("pub-cancel").onclick = () => activeWatch?.cancel();
 // Telegram shows a fresh token about every 30 seconds; the phone that scans it
 // confirms the sign-in, then a cloud password may still be asked.
-async function signInWithQr(attempt, key, state) {
+async function signInWithQr(attempt, key, state, watch) {
   qrAbort = new AbortController();
   showQr(true);
-  await attempt.connect();
-  status("Отсканируйте QR-код в Telegram на телефоне.");
-  await attempt.signInUserWithQrCode(key, { ...codeSteps(state), qrCode: async ({ token }) => drawQr(token), abortSignal: qrAbort.signal });
+  await watch.run(attempt.connect());
+  watch.step("qr", "Готовлю QR-код…");
+  await watch.run(attempt.signInUserWithQrCode(key, { ...codeSteps(state, watch), abortSignal: qrAbort.signal,
+    qrCode: async ({ token }) => { drawQr(token); watch.pause(); status("Отсканируйте QR-код в Telegram на телефоне."); } }));
 }
 
 export async function signIn(event) {
@@ -291,20 +333,30 @@ export async function signIn(event) {
   appState.loginCancelled = false;
   retryNote = "";
   const state = { retries: 0, lastError: undefined };
-  let attempt;
+  let attempt, watch;
   try {
     const remember = $("remember").checked;
     attempt = createClient("", key.apiId, key.apiHash);
-    status("Подключаюсь к Telegram…");
-    if (qr) await signInWithQr(attempt, key, state);
-    else await attempt.start({ phoneNumber: async () => phone, ...codeSteps(state) });
-    if (state.lastError || !await attempt.checkAuthorization()) throw state.lastError ?? new Error("Unauthorized");
+    watch = watchLogin(attempt);
+    $("login-cancel").hidden = qr;
+    watch.step("connect", "Подключаюсь к Telegram…");
+    if (qr) await signInWithQr(attempt, key, state, watch);
+    else await watch.run(attempt.start({ ...codeSteps(state, watch),
+      phoneNumber: async () => { watch.step("code", "Запрашиваю код у Telegram…"); return phone; } }));
+    if (state.lastError) throw state.lastError;
+    watch.step("account", "Загружаю аккаунт…");
+    if (!await watch.run(attempt.checkAuthorization())) throw new Error("Unauthorized");
+    watch.done();
+    $("login-cancel").hidden = true;
     await activate(attempt, { shared: !own });
     if (remember) promptSave();
   } catch (error) {
     await attempt?.disconnect().catch(() => {});
-    status(appState.loginCancelled ? "Вход отменён." : errorText(state.lastError ?? error), !appState.loginCancelled);
+    status(appState.loginCancelled ? "Вход отменён." : error?.loginStep ? timeoutText(error) : errorText(state.lastError ?? error), !appState.loginCancelled);
   } finally {
+    watch?.done();
+    if (credential.open) credential.close();
+    $("login-cancel").hidden = true;
     showQr(false);
     qrAbort = undefined;
     submit.disabled = false;
@@ -330,12 +382,18 @@ $("pub-key-form").onsubmit = async event => {
   appState.loginCancelled = false;
   retryNote = "";
   const state = { retries: 0, lastError: undefined }, account = appState.account;
-  let attempt;
+  let attempt, watch;
   try {
     attempt = createClient("", key.apiId, key.apiHash);
-    status("Подключаю Publisher…");
-    await attempt.start({ phoneNumber: async () => phone, ...codeSteps(state) });
-    if (state.lastError || !await attempt.checkAuthorization()) throw state.lastError ?? new Error("Unauthorized");
+    watch = watchLogin(attempt);
+    $("pub-cancel").hidden = false;
+    watch.step("connect", "Подключаю Publisher к Telegram…");
+    await watch.run(attempt.start({ ...codeSteps(state, watch),
+      phoneNumber: async () => { watch.step("code", "Запрашиваю код у Telegram…"); return phone; } }));
+    if (state.lastError) throw state.lastError;
+    watch.step("account", "Проверяю аккаунт…");
+    if (!await watch.run(attempt.checkAuthorization())) throw new Error("Unauthorized");
+    watch.done();
     const me = await attempt.getMe();
     if (String(me?.id) !== String(account.id)) {
       // Never keep a session of another person's account in this tab.
@@ -351,8 +409,11 @@ $("pub-key-form").onsubmit = async event => {
     status(appState.remembered ? "Publisher подключён. Чтобы не входить в него снова, нажмите «Запомнить и Publisher» во вкладке «Вход»." : "Publisher подключён.");
   } catch (error) {
     await attempt?.disconnect().catch(() => {});
-    status(appState.loginCancelled ? "Подключение отменено." : errorText(state.lastError ?? error), !appState.loginCancelled);
+    status(appState.loginCancelled ? "Подключение отменено." : error?.loginStep ? timeoutText(error) : errorText(state.lastError ?? error), !appState.loginCancelled);
   } finally {
+    watch?.done();
+    if (credential.open) credential.close();
+    $("pub-cancel").hidden = true;
     submit.disabled = false;
   }
 };
